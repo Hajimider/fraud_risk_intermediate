@@ -7,7 +7,3 @@ select = ["E", "F", "W", "I", "B", "UP"]
 ignore = ["E501"]
 
 [tool.pytest.ini_options]
-markers = [
-    "mysql: 需要本地 MySQL 服务",
-    "slow: 端到端训练或SHAP，本地耗时 >30s",
-]

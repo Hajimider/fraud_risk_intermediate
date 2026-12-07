@@ -1,0 +1,191 @@
+import numpy as np
+import pandas as pd
+
+from ai_assistant import AIConfig, answer_question, load_ai_config, normalize_answer
+from experiments import reliability_bins, risk_score_histogram, split_calibration
+from fraud_model import CostParameters, build_features, choose_policy, cost_of_actions, make_demo_data, time_split
+from sql_analysis import analyze_transactions
+
+
+def test_time_split_is_chronological_and_timestamp_safe():
+    frame = make_demo_data(1000)
+    frame["Time"] = (frame.Time // 3).astype(int)
+    train, validation, test = time_split(frame)
+    assert train.Time.max() < validation.Time.min() < test.Time.min()
+    assert len(train) + len(validation) + len(test) == len(frame)
+
+
+def test_amount_log_feature_is_optional():
+    frame = make_demo_data(20)
+    assert "LogAmount" in build_features(frame)
+    assert "LogAmount" not in build_features(frame, include_log_amount=False)
+
+
+def test_cost_policy_respects_review_capacity():
+    result = choose_policy([0, 1, 0, 1, 0], [0.1, 0.9, 0.4, 0.7, 0.2], amounts=[5, 10, 5, 10, 5])
+    assert result["复核率"] <= CostParameters().review_capacity
+
+
+def test_cost_of_actions_accounts_for_missed_fraud():
+    result = cost_of_actions([0, 1], [0.1, 0.2], 0.5, 0.9)
+    assert result["预计漏放欺诈"] == 1
+    assert result["模拟成本"] > 0
+
+
+def test_reliability_bins_keep_edges_and_all_rows():
+    bins = reliability_bins([0, 0, 1, 1], [0.00001, 0.00002, 0.8, 0.9], bins=5)
+    assert sum(row["交易笔数"] for row in bins) == 4
+
+
+def test_histogram_labels_follow_dynamic_threshold_edges():
+    scores = [0.0, 0.0001, 0.0005, 0.001, 0.8, 1.0]
+    for review, block in ((0.0005, 0.9), (0.5, 0.5)):
+        bins = risk_score_histogram(scores, review, block)
+        assert sum(row["交易笔数"] for row in bins) == len(scores)
+        assert len({row["风险区间"] for row in bins}) == len(bins)
+        assert {"占比", "处置"}.issubset(bins[0])
+
+
+def test_policy_quantile_grid_has_dense_upper_tail():
+    from fraud_model import choose_policy
+
+    labels = np.array([0] * 98 + [1] * 2)
+    scores = np.linspace(0.98, 1.0, len(labels))
+    result = choose_policy(labels, scores, amounts=np.ones(len(labels)))
+    assert result["拦截阈值"] >= 0.98
+
+
+def test_sqlite_eda_summarizes_rows_missing_and_duplicates():
+    frame = make_demo_data(100)
+    frame.loc[0, "Amount"] = np.nan
+    frame = pd.concat([frame, frame.iloc[[2]]], ignore_index=True)
+    summary, hourly = analyze_transactions(frame)
+    assert summary["交易总数"] == len(frame)
+    assert summary["缺失值总数"] == 1
+    assert summary["重复行数"] == 1
+    assert {"相对小时", "欺诈率"}.issubset(hourly.columns)
+
+
+def test_ai_without_key_returns_real_static_summary(monkeypatch):
+    report = {
+        "总笔数": 10,
+        "欺诈笔数": 1,
+        "测试指标": {"平均精确率AP": 0.5, "ROC-AUC": 0.7},
+        "测试成本": {"复核率": 0.01, "模拟成本": 4, "全部放行模拟成本": 10, "相对全部放行成本变化": -0.6},
+    }
+    answer = answer_question("摘要", report, environ={})
+    assert answer["mode"] == "offline"
+    assert "0.5000" in answer["answer"]
+    assert 280 <= len(answer["answer"]) <= 400
+    assert "【" not in answer["answer"]
+    assert "#" not in answer["answer"]
+    assert "|" not in answer["answer"]
+    assert all(term not in answer["answer"] for term in ("抓手", "闭环", "赋能", "痛点", "值得注意的是", "综上所述", "总而言之"))
+
+
+def test_ai_config_supports_both_prefixes_and_priority():
+    config = load_ai_config(
+        environ={"OPENAI_API_KEY": "test-key", "AI_TIMEOUT_SECONDS": "500"},
+        secrets={"AI_MODEL": "secret-model"},
+    )
+    assert config.api_key == "test-key"
+    assert config.model == "secret-model"
+    assert config.timeout == 300
+    assert "test-key" not in repr(config)
+    assert load_ai_config(environ={"AI_API_KEY": "your-key"}).api_key == ""
+    openai_config = load_ai_config(
+        environ={
+            "OPENAI_API_KEY": "openai-key",
+            "OPENAI_BASE_URL": "https://api.example.test/v1",
+            "OPENAI_MODEL": "openai-model",
+        }
+    )
+    assert openai_config.ready
+    assert openai_config.base_url == "https://api.example.test/v1"
+    assert openai_config.model == "openai-model"
+
+
+def test_ai_service_errors_fall_back_without_raising():
+    report = {
+        "总笔数": 10,
+        "欺诈笔数": 1,
+        "测试指标": {"平均精确率AP": 0.5, "ROC-AUC": 0.7},
+        "测试成本": {"复核率": 0.01, "模拟成本": 4, "全部放行模拟成本": 10, "相对全部放行成本变化": -0.6},
+    }
+    result = answer_question(
+        "测试成本",
+        report,
+        environ={},
+        config=AIConfig("secret", "https://example.test/v1", "model"),
+        transport=lambda *args: (_ for _ in ()).throw(TimeoutError()),
+    )
+    assert result["mode"] == "offline-fallback"
+
+
+def test_normalize_answer_downgrades_markdown_headings():
+    answer = normalize_answer("## 1. 数据口径\n结论\n### 风险边界")
+    assert answer == "**1. 数据口径**\n结论\n**风险边界**"
+    assert "#" not in answer
+
+
+def test_ai_payload_enforces_length_and_qwen_thinking_limits():
+    payloads = []
+    report = {
+        "总笔数": 10,
+        "欺诈笔数": 1,
+        "测试指标": {"平均精确率AP": 0.5, "ROC-AUC": 0.7},
+        "测试成本": {"复核率": 0.01, "模拟成本": 4, "全部放行模拟成本": 10, "相对全部放行成本变化": -0.6},
+    }
+
+    def transport(_url, payload, _headers, _timeout):
+        payloads.append(payload)
+        return {"choices": [{"message": {"content": "【核心结论】结论。"}}]}
+
+    result = answer_question(
+        "概览",
+        report,
+        config=AIConfig("key", "https://dashscope.example/v1", "qwen-test"),
+        transport=transport,
+    )
+    assert result["mode"] == "ai"
+    assert payloads[0]["max_tokens"] == 720
+    assert payloads[0]["temperature"] == 0.35
+    assert payloads[0]["enable_thinking"] is False
+    prompt = payloads[0]["messages"][0]["content"]
+    assert "280至400个汉字" in prompt
+    assert "闭环" in prompt
+
+
+def test_calibration_cut_respects_duplicate_timestamps():
+    frame = make_demo_data(1000)
+    frame["Time"] = frame.Time // 3
+    fitting, calibration = split_calibration(frame)
+    assert fitting.Time.max() < calibration.Time.min()
+    assert len(fitting) + len(calibration) == len(frame)
+
+
+def test_dashboard_all_pages_render_without_streamlit_exceptions():
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    dashboard_path = Path(__file__).resolve().parents[1] / "dashboard.py"
+    app = AppTest.from_file(dashboard_path, default_timeout=90).run()
+    pages = ("🔍 数据概览", "📊 模型评估", "⚡ 风险策略", "🔬 特征解释", "🤖 AI 分析")
+    for page in pages:
+        app.radio[0].set_value(page).run()
+        assert not app.exception
+
+
+def test_ai_preset_selects_question_without_running_analysis():
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    dashboard_path = Path(__file__).resolve().parents[1] / "dashboard.py"
+    app = AppTest.from_file(dashboard_path, default_timeout=90).run()
+    app.radio[0].set_value(app.radio[0].options[-1]).run()
+    preset = next(button for button in app.button if button.key == "ai_chip_0")
+    preset.click().run()
+    assert "ai_result" not in app.session_state
+    assert app.session_state["ai_question"] == preset.label
