@@ -1,9 +1,13 @@
+import json
+import re
+
 import numpy as np
 import pandas as pd
+import pytest
 
-from ai_assistant import AIConfig, answer_question, load_ai_config, normalize_answer
-from experiments import reliability_bins, risk_score_histogram, split_calibration
-from fraud_model import CostParameters, build_features, choose_policy, cost_of_actions, make_demo_data, time_split
+from ai_assistant import AIConfig, answer_question, load_ai_config, load_report, normalize_answer
+from experiments import risk_score_histogram, run_experiment
+from fraud_model import RAW_FEATURES, CostParameters, choose_policy, cost_of_actions, make_demo_data, time_split
 from sql_analysis import analyze_transactions
 
 
@@ -11,14 +15,12 @@ def test_time_split_is_chronological_and_timestamp_safe():
     frame = make_demo_data(1000)
     frame["Time"] = (frame.Time // 3).astype(int)
     train, validation, test = time_split(frame)
-    assert train.Time.max() < validation.Time.min() < test.Time.min()
+    assert train.Time.max() < validation.Time.min()
+    assert validation.Time.max() < test.Time.min()
     assert len(train) + len(validation) + len(test) == len(frame)
-
-
-def test_amount_log_feature_is_optional():
-    frame = make_demo_data(20)
-    assert "LogAmount" in build_features(frame)
-    assert "LogAmount" not in build_features(frame, include_log_amount=False)
+    unique_times = frame.Time.nunique()
+    assert train.Time.nunique() == int(unique_times * 0.70)
+    assert train.Time.nunique() + validation.Time.nunique() == int(unique_times * 0.85)
 
 
 def test_cost_policy_respects_review_capacity():
@@ -32,18 +34,18 @@ def test_cost_of_actions_accounts_for_missed_fraud():
     assert result["模拟成本"] > 0
 
 
-def test_reliability_bins_keep_edges_and_all_rows():
-    bins = reliability_bins([0, 0, 1, 1], [0.00001, 0.00002, 0.8, 0.9], bins=5)
-    assert sum(row["交易笔数"] for row in bins) == 4
-
-
 def test_histogram_labels_follow_dynamic_threshold_edges():
-    scores = [0.0, 0.0001, 0.0005, 0.001, 0.8, 1.0]
-    for review, block in ((0.0005, 0.9), (0.5, 0.5)):
+    scores = np.array([0.0, 0.05, 0.2, 0.5, 0.50001, 0.8, 0.9, 1.0])
+    for review, block in ((0.2, 0.9), (0.5, 0.5), (0.5, 0.50001), (0.5, 1.0), (1.0, 1.0)):
         bins = risk_score_histogram(scores, review, block)
         assert sum(row["交易笔数"] for row in bins) == len(scores)
+        assert sum(row["占比"] for row in bins) == pytest.approx(1.0)
         assert len({row["风险区间"] for row in bins}) == len(bins)
-        assert {"占比", "处置"}.issubset(bins[0])
+        counts = cost_of_actions(np.zeros(len(scores)), scores, review, block)
+        for action in ("放行", "复核", "拦截"):
+            assert sum(row["交易笔数"] for row in bins if row["处置"] == action) == counts[f"{action}笔数"]
+    bins = risk_score_histogram(scores, 0.2, 0.9)
+    assert bins[0]["风险区间"] == "0.00%–5.00%"
 
 
 def test_policy_quantile_grid_has_dense_upper_tail():
@@ -66,7 +68,7 @@ def test_sqlite_eda_summarizes_rows_missing_and_duplicates():
     assert {"相对小时", "欺诈率"}.issubset(hourly.columns)
 
 
-def test_ai_without_key_returns_real_static_summary(monkeypatch):
+def test_ai_without_key_returns_real_static_summary():
     report = {
         "总笔数": 10,
         "欺诈笔数": 1,
@@ -76,11 +78,31 @@ def test_ai_without_key_returns_real_static_summary(monkeypatch):
     answer = answer_question("摘要", report, environ={})
     assert answer["mode"] == "offline"
     assert "0.5000" in answer["answer"]
-    assert 280 <= len(answer["answer"]) <= 400
-    assert "【" not in answer["answer"]
-    assert "#" not in answer["answer"]
-    assert "|" not in answer["answer"]
-    assert all(term not in answer["answer"] for term in ("抓手", "闭环", "赋能", "痛点", "值得注意的是", "综上所述", "总而言之"))
+    assert_natural_answer(answer["answer"])
+
+
+def assert_natural_answer(answer):
+    assert 280 <= len(re.findall(r"[一-龥]", answer)) <= 400
+    assert not any(symbol in answer for symbol in ("【", "】", "[", "]", "#", "|"))
+    assert all(term not in answer for term in ("抓手", "闭环", "赋能", "痛点", "值得注意的是", "综上所述", "总而言之"))
+
+
+@pytest.mark.parametrize(
+    ("question", "expected_text", "expected_source"),
+    [
+        ("逻辑回归和 XGBoost 在验证集表现如何？", "ROC-AUC", "模型比较"),
+        ("测试集漏判和误报情况如何？", "直接漏放损失", "误差分析"),
+        ("测试集复核容量使用了多少？", "设定容量", "冻结阈值"),
+        ("测试集模拟成本由哪些部分构成？", "预计误拦损失", "测试成本"),
+        ("哪些特征对风控评分影响最明显？", "XGBoost 原生特征重要性", "特征重要性"),
+    ],
+)
+def test_ai_presets_use_the_new_report_in_natural_language(question, expected_text, expected_source):
+    result = answer_question(question, load_report(), environ={})
+    assert result["mode"] == "offline"
+    assert expected_text in result["answer"]
+    assert expected_source in result["sources"]
+    assert_natural_answer(result["answer"])
 
 
 def test_ai_config_supports_both_prefixes_and_priority():
@@ -156,12 +178,41 @@ def test_ai_payload_enforces_length_and_qwen_thinking_limits():
     assert "闭环" in prompt
 
 
-def test_calibration_cut_respects_duplicate_timestamps():
-    frame = make_demo_data(1000)
-    frame["Time"] = frame.Time // 3
-    fitting, calibration = split_calibration(frame)
-    assert fitting.Time.max() < calibration.Time.min()
-    assert len(fitting) + len(calibration) == len(frame)
+def test_run_experiment_exports_native_importance_and_simplified_report(tmp_path, monkeypatch):
+    frame = make_demo_data(1200)
+    train, validation, test = time_split(frame)
+    for segment in (train, validation, test):
+        if not segment.Class.any():
+            fraud_index = frame.index.intersection(segment.index)[0]
+            frame.loc[fraud_index, "Class"] = 1
+    monkeypatch.setattr("experiments.make_demo_data", lambda _rows, _seed: frame.copy())
+    report = run_experiment(data_path=None, rows=1200, trees=10, output_dir=tmp_path)
+    assert report == json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))
+    assert report["时间切分"] == {"训练集": 840, "验证集": 180, "测试集": 180}
+    assert report["SQL数据概况"]["交易总数"] == 840
+    assert {row["模型"] for row in report["模型比较"]} == {"logistic", "xgboost"}
+    for row in report["模型比较"]:
+        assert 0.0 <= row["验证PR-AUC"] <= 1.0
+        assert 0.0 <= row["验证ROC-AUC"] <= 1.0
+    assert report["策略"]["复核率"] <= CostParameters().review_capacity
+    assert len(report["成本敏感性分析"]) == 9
+    assert report["重要性方法"] == "XGBoost 特征重要性"
+    rows = report["特征重要性"]
+    assert len(rows) == len({row["特征"] for row in rows}) == 15
+    assert {row["特征"] for row in rows} <= set(RAW_FEATURES)
+    gains = [row["重要性"] for row in rows]
+    assert gains == sorted(gains, reverse=True)
+    assert 0 <= gains[-1] < gains[0] < 1
+    assert 0 < sum(gains) <= 1.0 + 1e-10
+    assert not {
+        "训练内部切分", "滚动验证", "滚动验证窗口", "金额消融", "选定金额特征", "概率校准", "可靠性分箱"
+    } & report.keys()
+    assert not {"Brier", "未校准Brier"} & report["测试指标"].keys()
+    scores = pd.read_csv(tmp_path / "test_scores.csv")
+    assert scores.columns.tolist() == ["欺诈标签", "风险评分"]
+    assert len(scores) == sum(row["交易笔数"] for row in report["风险分布"]) == 180
+    assert scores["风险评分"].between(0, 1).all()
+    assert pd.read_csv(tmp_path / "hour_profile.csv")["交易笔数"].sum() == 840
 
 
 def test_dashboard_all_pages_render_without_streamlit_exceptions():
@@ -186,6 +237,7 @@ def test_ai_preset_selects_question_without_running_analysis():
     app = AppTest.from_file(dashboard_path, default_timeout=90).run()
     app.radio[0].set_value(app.radio[0].options[-1]).run()
     preset = next(button for button in app.button if button.key == "ai_chip_0")
+    assert preset.label == "逻辑回归和 XGBoost 在验证集表现如何？"
     preset.click().run()
     assert "ai_result" not in app.session_state
     assert app.session_state["ai_question"] == preset.label

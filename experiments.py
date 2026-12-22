@@ -1,43 +1,36 @@
-"""ULB 信用卡欺诈建模、概率校准与成本决策实验。"""
+"""ULB 信用卡欺诈建模与成本决策实验。"""
 
 import hashlib
 import json
 from dataclasses import replace
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import average_precision_score, brier_score_loss
+from sklearn.metrics import average_precision_score, roc_auc_score
 from sklearn.preprocessing import StandardScaler
-from xgboost import DMatrix, XGBClassifier
+from xgboost import XGBClassifier
 
 from fraud_model import (
     RAW_FEATURES,
+    ROOT,
     CostParameters,
     build_features,
     choose_policy,
     classification_metrics,
     cost_of_actions,
     make_demo_data,
-    rolling_time_splits,
+    time_split,
 )
 from sql_analysis import analyze_transactions
 
 
-def _features(frame, mode):
-    values = build_features(frame)
-    if mode == "amount":
-        return values.drop(columns="LogAmount")
-    if mode == "log":
-        return values.drop(columns="Amount")
-    return values
-
-
-def _fit(train, kind, mode, trees, seed):
+def _fit(train, kind, trees, seed):
     scaler = StandardScaler()
-    x_train = scaler.fit_transform(_features(train, mode))
+    x_train = scaler.fit_transform(build_features(train))
     if kind == "logistic":
         model = LogisticRegression(C=1.0, max_iter=1200, class_weight="balanced", random_state=seed)
         model.fit(x_train, train.Class)
@@ -50,6 +43,7 @@ def _fit(train, kind, mode, trees, seed):
             colsample_bytree=0.85,
             scale_pos_weight=float((train.Class == 0).sum() / (train.Class == 1).sum()),
             eval_metric="aucpr",
+            importance_type="gain",
             tree_method="hist",
             n_jobs=2,
             random_state=seed,
@@ -58,69 +52,32 @@ def _fit(train, kind, mode, trees, seed):
     return model, scaler
 
 
-def _predict(model, scaler, frame, mode):
-    return model.predict_proba(scaler.transform(_features(frame, mode)))[:, 1]
-
-
-def reliability_bins(labels, scores, bins=10):
-    data = pd.DataFrame({"label": np.asarray(labels), "score": np.asarray(scores)})
-    edges = np.unique(np.quantile(data.score, np.linspace(0, 1, bins + 1)))
-    if len(edges) < 2:
-        return [
-            {"平均预测概率": float(data.score.mean()), "实际欺诈率": float(data.label.mean()), "交易笔数": len(data)}
-        ]
-    data["bin"] = pd.cut(data.score, edges, include_lowest=True, duplicates="drop")
-    return [
-        {"平均预测概率": float(group.score.mean()), "实际欺诈率": float(group.label.mean()), "交易笔数": len(group)}
-        for _, group in data.groupby("bin", observed=True)
-    ]
+def _predict(model, scaler, frame):
+    # 与策略搜索使用同一浮点精度，避免阈值比较时被舍入成 XGBoost 的 float32。
+    return model.predict_proba(scaler.transform(build_features(frame)))[:, 1].astype(float)
 
 
 def risk_score_histogram(scores, review_threshold, block_threshold):
+    """在固定刻度上加入动作阈值，无交易的区间不展示。"""
     values = np.asarray(scores, dtype=float)
-    edges = np.unique(np.clip([0.0, 1e-4, 1e-3, review_threshold, block_threshold, 1.0], 0, 1))
+    edges = np.unique(np.clip([0.0, 0.05, 0.2, 0.5, review_threshold, block_threshold, 1.0], 0, 1))
+    labels = [f"{edge:.2%}" for edge in edges]
+    if len(set(labels)) != len(edges):
+        labels = [f"{(Decimal(str(edge)) * 100).normalize():f}%" for edge in edges]
+    # 若阈值恰为 1，满分交易的动作可能和最后一个区间不同。
+    split_max_score = 1.0 in (review_threshold, block_threshold)
+    starts = np.searchsorted(edges, values, side="right") - 1
+    if not split_max_score:
+        starts[values == 1.0] = len(edges) - 2
+    actions = np.where(values >= block_threshold, "拦截", np.where(values >= review_threshold, "复核", "放行"))
     rows = []
-    for low, high in zip(edges[:-1], edges[1:], strict=True):
-        upper = values <= high if high == 1.0 else values < high
-        mask = (values >= low) & upper
-        for action, action_mask in (
-            ("放行", values < review_threshold),
-            ("复核", (values >= review_threshold) & (values < block_threshold)),
-            ("拦截", values >= block_threshold),
-        ):
-            count = int((mask & action_mask).sum())
-            if count:
-                rows.append(
-                    {
-                        "风险区间": f"{low:.4%}–{high:.4%}",
-                        "处置": action,
-                        "交易笔数": count,
-                        "占比": count / len(values),
-                    }
-                )
+    for index, low_label in enumerate(labels):
+        matches = starts == index
+        count = int(matches.sum())
+        if count:
+            interval = f"{low_label}–{labels[index + 1]}" if index < len(labels) - 1 else low_label
+            rows.append({"风险区间": interval, "处置": str(actions[matches][0]), "交易笔数": count, "占比": count / len(values)})
     return rows
-
-
-def _platt_fit(scores, labels):
-    clipped = np.clip(np.asarray(scores), 1e-8, 1 - 1e-8)
-    logits = np.log(clipped / (1 - clipped)).reshape(-1, 1)
-    model = LogisticRegression(C=1e6, max_iter=1200).fit(logits, labels)
-
-    def calibrate(values):
-        values = np.clip(np.asarray(values), 1e-8, 1 - 1e-8)
-        values = np.log(values / (1 - values)).reshape(-1, 1)
-        return model.predict_proba(values)[:, 1]
-
-    return calibrate
-
-
-def split_calibration(train):
-    """以唯一时间戳划出前 85% 拟合段和后 15% 校准段。"""
-    times = np.sort(train.Time.unique())
-    if len(times) < 2:
-        raise ValueError("校准切分至少需要两个不同交易时间")
-    cutoff = times[max(1, int(len(times) * 0.85)) - 1]
-    return train.loc[train.Time <= cutoff], train.loc[train.Time > cutoff]
 
 
 def cost_sensitivity(validation, validation_score, test, test_score, parameters):
@@ -147,7 +104,7 @@ def cost_sensitivity(validation, validation_score, test, test_score, parameters)
 def analyze_errors(test, test_score, threshold, parameters):
     alerts = test_score >= threshold
     missed = test.loc[(test.Class == 1) & ~alerts, ["Time", "Amount"]].copy()
-    missed["风险概率"] = test_score[(test.Class == 1) & ~alerts]
+    missed["风险评分"] = test_score[(test.Class == 1) & ~alerts]
     missed = missed.sort_values("Amount", ascending=False)
     losses = missed.Amount.clip(lower=parameters.min_fraud_loss) * parameters.fraud_loss_multiplier
     false_alerts = test.loc[(test.Class == 0) & alerts, "Amount"]
@@ -158,7 +115,7 @@ def analyze_errors(test, test_score, threshold, parameters):
     }, missed.head(10).to_dict("records")
 
 
-def run_experiment(data_path, rows, trees, seed, output_dir, tuning_trials):
+def run_experiment(data_path=None, rows=12000, trees=80, seed=42, output_dir=ROOT / "reports"):
     frame = pd.read_csv(data_path) if data_path else make_demo_data(rows, seed)
     source = "ULB creditcard.csv" if data_path else "合成演示数据"
     required = ["Time", "Class", *RAW_FEATURES]
@@ -168,103 +125,51 @@ def run_experiment(data_path, rows, trees, seed, output_dir, tuning_trials):
     frame = frame[required].apply(pd.to_numeric, errors="coerce")
     if not np.isfinite(frame.to_numpy()).all() or not frame.Class.isin([0, 1]).all():
         raise ValueError("输入数据必须为无缺失有限数值，Class 只能为 0 或 1")
-    windows, test = rolling_time_splits(frame)
-    analysis, hourly = analyze_transactions(windows[-1]["train"])
-    folds = []
-    for window in windows:
-        folds.append((window["train"], window["validation"], window["窗口"]))
-    candidates = {}
-    for kind in ("logistic", "xgboost"):
-        for mode in ("amount", "log", "both"):
-            aps = []
-            for train, valid, _ in folds:
-                model, scaler = _fit(train, kind, mode, trees, seed)
-                aps.append(float(average_precision_score(valid.Class, _predict(model, scaler, valid, mode))))
-            candidates[(kind, mode)] = aps
-    selected = max(candidates, key=lambda key: float(np.mean(candidates[key])))
-    kind, mode = selected
-    train = windows[-1]["train"]
-    validation = windows[-1]["validation"]
-    fitting, calibration_train = split_calibration(train)
-    if min(fitting.Class.nunique(), calibration_train.Class.nunique()) < 2:
-        raise ValueError("拟合段和校准段都需包含正常与欺诈样本")
-    model, scaler = _fit(fitting, kind, mode, trees, seed)
-    calibration_raw = _predict(model, scaler, calibration_train, mode)
-    platt = _platt_fit(calibration_raw, calibration_train.Class)
-    validation_raw = _predict(model, scaler, validation, mode)
-    validation_score = platt(validation_raw)
-    parameters = CostParameters()
-    policy = choose_policy(validation.Class, validation_score, amounts=validation.Amount, cost_params=parameters)
-    test_raw = _predict(model, scaler, test, mode)
-    test_score = platt(test_raw)
-    test_cost = cost_of_actions(
-        test.Class, test_score, policy["复核阈值"], policy["拦截阈值"], amounts=test.Amount, cost_params=parameters
-    )
-    metrics = classification_metrics(test.Class, test_score, policy["复核阈值"])
-    metrics.update(
-        {
-            "Brier": float(brier_score_loss(test.Class, test_score)),
-            "未校准Brier": float(brier_score_loss(test.Class, test_raw)),
-        }
-    )
-    best_modes = {
-        model_name: max(
-            ("amount", "log", "both"),
-            key=lambda candidate_mode: float(np.mean(candidates[(model_name, candidate_mode)])),
-        )
-        for model_name in ("logistic", "xgboost")
-    }
+    train, validation, test = time_split(frame)
+    if any(part.Class.nunique() != 2 for part in (train, validation, test)):
+        raise ValueError("训练集、验证集和测试集都需包含正常与欺诈样本")
+    analysis, hourly = analyze_transactions(train)
+    models = {kind: _fit(train, kind, trees, seed) for kind in ("logistic", "xgboost")}
+    validation_scores = {kind: _predict(*pair, validation) for kind, pair in models.items()}
     comparison = [
         {
-            "模型": name,
-            "金额特征": best_modes[name],
-            "平均PR-AUC": float(np.mean(candidates[(name, best_modes[name])])),
-            "折间PR-AUC": candidates[(name, best_modes[name])],
+            "模型": kind,
+            "验证PR-AUC": float(average_precision_score(validation.Class, scores)),
+            "验证ROC-AUC": float(roc_auc_score(validation.Class, scores)),
         }
-        for name in ("logistic", "xgboost")
+        for kind, scores in validation_scores.items()
     ]
-    rolling_validation = [
-        {"窗口": window["窗口"], "模型": name, "PR-AUC": candidates[(name, best_modes[name])][index]}
-        for index, window in enumerate(windows)
-        for name in ("logistic", "xgboost")
-    ]
-    ablation = [
-        {"模型": name, "金额特征": candidate_mode, "平均PR-AUC": float(np.mean(values))}
-        for (name, candidate_mode), values in candidates.items()
-    ]
-    histogram = risk_score_histogram(test_score, policy["复核阈值"], policy["拦截阈值"])
-    xgb_mode = max(("amount", "log", "both"), key=lambda value: float(np.mean(candidates[("xgboost", value)])))
-    if kind == "xgboost":
-        xgb_model, xgb_scaler = model, scaler
-    else:
-        xgb_model, xgb_scaler = _fit(fitting, "xgboost", xgb_mode, trees, seed)
-    sample = _features(test, xgb_mode).sample(min(2000, len(test)), random_state=seed)
-    shap_values = xgb_model.get_booster().predict(DMatrix(xgb_scaler.transform(sample)), pred_contribs=True)
-    importance = np.abs(np.asarray(shap_values)[:, :-1]).mean(axis=0)
-    feature_importance = sorted(
-        zip(sample.columns, importance.tolist(), strict=True), key=lambda pair: pair[1], reverse=True
-    )[:15]
-    lr_mode = max(("amount", "log", "both"), key=lambda value: float(np.mean(candidates[("logistic", value)])))
-    lr_model = model if kind == "logistic" else _fit(fitting, "logistic", lr_mode, trees, seed)[0]
-    lr_importance = sorted(
-        zip(_features(fitting, lr_mode).columns, lr_model.coef_[0].tolist(), strict=True),
-        key=lambda pair: abs(pair[1]),
-        reverse=True,
-    )[:15]
+    kind = max(comparison, key=lambda row: row["验证PR-AUC"])["模型"]
+    validation_score = validation_scores[kind]
+    parameters = CostParameters()
+    policy = choose_policy(validation.Class, validation_score, amounts=validation.Amount, cost_params=parameters)
+    review_threshold, block_threshold = policy["复核阈值"], policy["拦截阈值"]
+    test_score = _predict(*models[kind], test)
+    metrics = classification_metrics(test.Class, test_score, review_threshold)
+    test_cost = cost_of_actions(
+        test.Class, test_score, review_threshold, block_threshold, amounts=test.Amount, cost_params=parameters
+    )
     sensitivity = cost_sensitivity(validation, validation_score, test, test_score, parameters)
-    errors, missed_cases = analyze_errors(test, test_score, policy["复核阈值"], parameters)
-    importance_method = "XGBoost SHAP"
-    calibration = {
-        "未校准Brier": float(brier_score_loss(validation.Class, validation_raw)),
-        "Platt校准Brier": float(brier_score_loss(validation.Class, validation_score)),
-        "未校准分箱": reliability_bins(validation.Class, validation_raw),
-        "Platt校准分箱": reliability_bins(validation.Class, validation_score),
-    }
+    errors, missed_cases = analyze_errors(test, test_score, review_threshold, parameters)
+    histogram = risk_score_histogram(test_score, review_threshold, block_threshold)
+
+    lr_model, _ = models["logistic"]
+    lr_importance = sorted(
+        zip(RAW_FEATURES, lr_model.coef_[0].tolist(), strict=True), key=lambda pair: abs(pair[1]), reverse=True
+    )[:15]
+    xgb_model, _ = models["xgboost"]
+    importance = xgb_model.feature_importances_.astype(float)
+    total_gain = importance.sum()
+    if total_gain > 0:
+        importance /= total_gain
+    feature_importance = sorted(
+        zip(RAW_FEATURES, importance.tolist(), strict=True), key=lambda pair: pair[1], reverse=True
+    )[:15]
     report = {
         "数据来源": source,
         "总笔数": len(frame),
         "欺诈笔数": int(frame.Class.sum()),
-        "时间切分": {"训练集": len(windows[-1]["train"]), "验证集": len(validation), "测试集": len(test)},
+        "时间切分": {"训练集": len(train), "验证集": len(validation), "测试集": len(test)},
         "时间切分详情": [
             {
                 "数据段": label,
@@ -275,37 +180,15 @@ def run_experiment(data_path, rows, trees, seed, output_dir, tuning_trials):
             }
             for label, part in (("训练集", train), ("验证集", validation), ("测试集", test))
         ],
-        "训练内部切分": {
-            "拟合笔数": len(fitting),
-            "校准笔数": len(calibration_train),
-            "拟合结束相对秒": int(fitting.Time.max()),
-            "校准起始相对秒": int(calibration_train.Time.min()),
-            "XGBoost 树数": trees,
-        },
-        "滚动验证": rolling_validation,
-        "滚动验证窗口": [
-            {
-                "窗口": label,
-                "训练笔数": len(fold_train),
-                "验证笔数": len(valid),
-                "欺诈笔数": int(valid.Class.sum()),
-                "基线 AP": float(valid.Class.mean()),
-            }
-            for fold_train, valid, label in folds
-        ],
         "模型比较": comparison,
-        "金额消融": ablation,
         "选定模型": "逻辑回归" if kind == "logistic" else "XGBoost",
-        "选定金额特征": mode,
         "测试指标": metrics,
         "策略": policy,
         "测试成本": test_cost,
-        "概率校准": calibration,
         "风险分布": histogram,
-        "可靠性分箱": reliability_bins(test.Class, test_score),
         "特征重要性": [{"特征": name, "重要性": value} for name, value in feature_importance],
         "LR系数": [{"特征": name, "系数": value, "绝对值": abs(value)} for name, value in lr_importance],
-        "重要性方法": importance_method,
+        "重要性方法": "XGBoost 特征重要性",
         "SQL数据概况": analysis,
         "小时概况": hourly.to_dict("records"),
         "大额漏放案例": missed_cases,
@@ -335,7 +218,7 @@ def run_experiment(data_path, rows, trees, seed, output_dir, tuning_trials):
     (output / "latest.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
     )
-    pd.DataFrame({"欺诈标签": test.Class.to_numpy(), "欺诈概率": test_score}).to_csv(
+    pd.DataFrame({"欺诈标签": test.Class.to_numpy(), "风险评分": test_score}).to_csv(
         output / "test_scores.csv", index=False, encoding="utf-8-sig"
     )
     hourly.to_csv(output / "hour_profile.csv", index=False, encoding="utf-8-sig")

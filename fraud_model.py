@@ -17,8 +17,6 @@ from sklearn.metrics import (
 
 ROOT = Path(__file__).resolve().parent
 RAW_FEATURES = ["Amount", *[f"V{i}" for i in range(1, 29)]]
-MODEL_FEATURES = ["Amount", "LogAmount", *[f"V{i}" for i in range(1, 29)]]
-ROLLING_RATIOS = (0.4, 0.55, 0.7, 0.85, 1.0)
 
 
 def make_demo_data(rows=12000, seed=42):
@@ -38,13 +36,9 @@ def make_demo_data(rows=12000, seed=42):
     return frame
 
 
-def build_features(frame, include_log_amount=True):
-    """保留原始特征，并对金额取对数。"""
-    features = frame[RAW_FEATURES].copy()
-    if include_log_amount:
-        features["LogAmount"] = np.log1p(features["Amount"].clip(lower=0))
-        return features[MODEL_FEATURES]
-    return features[RAW_FEATURES]
+def build_features(frame):
+    """以相同的 29 个原始特征训练两类模型。"""
+    return frame[RAW_FEATURES].copy()
 
 
 def time_split(frame):
@@ -60,38 +54,6 @@ def time_split(frame):
     validation = ordered.loc[(ordered.Time > first_time) & (ordered.Time <= second_time)]
     test = ordered.loc[ordered.Time > second_time]
     return train, validation, test
-
-
-def rolling_time_splits(frame):
-    """构造三个扩展训练窗口，并保留最后15%作为唯一测试集。"""
-    ordered = frame.sort_values("Time", kind="stable").reset_index(drop=True)
-    times = np.sort(ordered["Time"].unique())
-    boundaries = [int(len(times) * ratio) for ratio in ROLLING_RATIOS]
-    if len(times) < 10 or any(a >= b for a, b in zip([0, *boundaries[:-1]], boundaries, strict=False)):
-        raise ValueError("滚动验证至少需要10个不同交易时间")
-
-    windows = []
-    for index in range(len(boundaries) - 2):
-        train_end = boundaries[index]
-        validation_end = boundaries[index + 1]
-        train_cutoff = times[train_end - 1]
-        validation_cutoff = times[validation_end - 1]
-        train = ordered.loc[ordered["Time"] <= train_cutoff]
-        validation = ordered.loc[(ordered["Time"] > train_cutoff) & (ordered["Time"] <= validation_cutoff)]
-        if train["Class"].nunique() < 2 or validation["Class"].nunique() < 2:
-            raise ValueError("每个滚动训练和验证窗口都需要包含正常与欺诈样本")
-        windows.append(
-            {
-                "窗口": f"{int(ROLLING_RATIOS[index] * 100)}%-{int(ROLLING_RATIOS[index + 1] * 100)}%",
-                "train": train,
-                "validation": validation,
-            }
-        )
-
-    _, _, test = time_split(ordered)
-    if test["Class"].nunique() < 2:
-        raise ValueError("最后15%的测试集需要同时包含正常与欺诈样本")
-    return windows, test
 
 
 @dataclass(frozen=True)
@@ -259,7 +221,7 @@ def classification_metrics(y_true, scores, threshold=0.5):
     }
 
 
-def run(data_path=None, rows=12000, trees=80, seed=42, output_dir=None, tuning_trials=1):
+def run(data_path=None, rows=12000, trees=80, seed=42, output_dir=None):
     from experiments import run_experiment
 
-    return run_experiment(data_path, rows, trees, seed, output_dir or ROOT / "reports", tuning_trials)
+    return run_experiment(data_path, rows, trees, seed, output_dir or ROOT / "reports")

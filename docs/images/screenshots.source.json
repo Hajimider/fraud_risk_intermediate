@@ -1,14 +1,13 @@
 {
-  "生成时间": "2026-12-07",
-  "报告SHA256": "b4c59331c81c0a52b161c14358cc3b0a906b020c6469be31984c92cbfa5457b2",
+  "生成时间": "2026-12-22",
+  "报告SHA256": "7e48b62918b1f2d75583d94f3ad41162b72f4b3477e3892e7b75103ceb75f0c8",
   "图片": [
     "dashboard-overview.png",
     "dashboard-sql.png",
     "dashboard-models.png",
-    "dashboard-ablation.png",
     "dashboard-policy.png",
     "dashboard-features.png",
     "dashboard-ai.png"
   ],
-  "来源": "2026-12-07，1440×900 Chromium Playwright 实际渲染；本次概览截图在 5 个 Altair 图表均出现 SVG 数据标记且确认无骨架占位后捕获。其余页面截图沿用原记录。"
+  "来源": "2026-12-22，Playwright 无头 Chromium 实际渲染（1440×900）。dashboard-models.png、dashboard-policy.png 和 dashboard-features.png 均在页面顶部 scrollY=0 截图，等待 Altair SVG 数据标记出现并确认无骨架占位后捕获。"
 }

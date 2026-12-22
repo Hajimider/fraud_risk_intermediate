@@ -9,7 +9,6 @@ import pandas as pd
 import streamlit as st
 
 from ai_assistant import (
-    AMOUNT_NAMES,
     MODEL_NAMES,
     AIConfig,
     answer_question,
@@ -114,11 +113,6 @@ def sql_amount_bins_frame(rows):
 
 
 @st.cache_data(show_spinner=False)
-def calibration_frame(rows):
-    return pd.DataFrame(rows)
-
-
-@st.cache_data(show_spinner=False)
 def cost_sensitivity_frame(rows):
     frame = pd.DataFrame(rows)
     frame["欺诈倍数"] = frame["欺诈损失倍数"].astype(str) + "×"
@@ -168,8 +162,6 @@ def model_frame(rows):
     frame = pd.DataFrame(rows)
     if "模型" in frame:
         frame["模型"] = frame["模型"].map(model_name)
-    if "金额特征" in frame:
-        frame["金额特征"] = frame["金额特征"].map(AMOUNT_NAMES)
     return frame
 
 
@@ -186,7 +178,7 @@ def overview(report, hour_profile):
         ("样本规模", f"{n:,}", f"欺诈 {fraud:,} 笔 · {fraud / n:.3%}", BLUE),
         ("测试集 PR-AUC", f"{metrics['平均精确率AP']:.4f}", "平均精确率 AP", BLUE),
         ("测试集 ROC-AUC", f"{metrics['ROC-AUC']:.4f}", "独立时间段", BLUE),
-        ("Platt 校准 Brier", f"{metrics['Brier']:.6f}", f"未校准 {metrics['未校准Brier']:.6f}", BLUE),
+        ("测试集召回率", f"{metrics['召回率']:.2%}", f"精确率 {metrics['精确率']:.2%}", BLUE),
         ("测试集复核率", f"{cost['复核率']:.2%}", "容量上限 2%", BLUE),
     ]
     for col, item in zip(st.columns(5), values, strict=True):
@@ -197,7 +189,7 @@ def overview(report, hour_profile):
         st.subheader("测试集风险分数分布")
         frame = risk_distribution_frame(report["风险分布"])
         base = alt.Chart(frame).encode(
-            y=alt.Y("风险区间:N", sort=None, title="校准欺诈概率"),
+            y=alt.Y("风险区间:N", sort=None, title="风险评分"),
             x=alt.X(
                 "交易笔数:Q",
                 title="笔数",
@@ -273,13 +265,13 @@ def overview(report, hour_profile):
 
 
 def models(report):
-    header("模型评估", "滚动时间窗口选模，并在冻结测试段检验排序与概率")
-    metrics, calibration = report["测试指标"], report["概率校准"]
+    header("模型评估", "验证集比较模型，冻结测试集评估排序与告警表现")
+    metrics = report["测试指标"]
     cols = st.columns(3)
     for col, item in zip(
         cols,
         (
-            ("选定模型", model_name(report["选定模型"]), AMOUNT_NAMES[report["选定金额特征"]]),
+            ("选定模型", model_name(report["选定模型"]), "验证集 PR-AUC 选出"),
             ("测试集 PR-AUC", f"{metrics['平均精确率AP']:.4f}", "平均精确率"),
             ("测试集召回率", f"{metrics['召回率']:.2%}", "固定复核阈值"),
         ),
@@ -290,40 +282,13 @@ def models(report):
     left, right = st.columns(2)
     with left:
         st.subheader("验证集模型比较")
-        table(model_frame(report["模型比较"]).drop(columns="折间PR-AUC"))
+        table(model_frame(report["模型比较"]), {"验证PR-AUC": ".4f", "验证ROC-AUC": ".4f"})
     with right:
         st.subheader("测试集指标")
         table(
             [{key: metrics[key] for key in ("平均精确率AP", "ROC-AUC", "精确率", "召回率", "F1")}],
             {"精确率": ".2%", "召回率": ".2%"},
         )
-    st.subheader("双尺度概率校准可靠性曲线")
-    st.caption("类别加权模型的未校准概率显示在 0%–50% 尺度，Platt 校准显示在欺诈率附近。")
-    left, right = st.columns(2)
-    for col, key, title, upper, color in (
-        (left, "未校准分箱", "未校准", 0.5, AMBER),
-        (right, "Platt校准分箱", "Platt 校准", 0.005, BLUE),
-    ):
-        with col:
-            st.markdown(f"**{title}**")
-            frame = calibration_frame(calibration[key])
-            observed_max = max(frame["平均预测概率"].max(), frame["实际欺诈率"].max())
-            xmax = observed_max * 1.12 if key == "Platt校准分箱" else max(upper, observed_max * 1.05)
-            base = (
-                alt.Chart(frame)
-                .mark_line(color=color, point=True, clip=True)
-                .encode(
-                    x=alt.X("平均预测概率:Q", scale=alt.Scale(domain=[0, xmax]), axis=alt.Axis(format=".1%")),
-                    y=alt.Y("实际欺诈率:Q", scale=alt.Scale(domain=[0, xmax]), axis=alt.Axis(format=".1%")),
-                    tooltip=["平均预测概率", "实际欺诈率", "交易笔数"],
-                )
-            )
-            diag = (
-                alt.Chart(pd.DataFrame({"x": [0, xmax], "y": [0, xmax]}))
-                .mark_line(color="#94A3B8", strokeDash=[5, 4])
-                .encode(x="x:Q", y="y:Q")
-            )
-            chart(diag + base, 160)
     st.subheader("测试集混淆矩阵")
     st.caption("以冻结复核阈值为告警线，包含复核与拦截。")
     table(
@@ -332,47 +297,10 @@ def models(report):
             {"实际标签": "欺诈", "未告警": metrics["假阴性"], "告警": metrics["真阳性"]},
         ]
     )
-    st.subheader("滚动验证 PR-AUC 趋势")
-    frame = model_frame(report["滚动验证"])
-    chart(
-        alt.Chart(frame)
-        .mark_line(point=True)
-        .encode(
-            x=alt.X("窗口:N", axis=alt.Axis(labelAngle=0)),
-            y=alt.Y("PR-AUC:Q", scale=alt.Scale(zero=False, padding=0.15)),
-            color=alt.Color("模型:N", scale=alt.Scale(domain=MODEL_NAMES.values(), range=[BLUE, AMBER])),
-            tooltip=["窗口", "模型", "PR-AUC"],
-        ),
-        160,
-    )
-    table(report["滚动验证窗口"], {"基线 AP": ".4f"})
-    st.subheader("金额特征消融")
-    frame = model_frame(report["金额消融"])
-    base = alt.Chart(frame).encode(
-        x=alt.X(
-                "金额特征:N",
-                sort=list(AMOUNT_NAMES.values()),
-                scale=alt.Scale(paddingInner=0.35),
-                axis=alt.Axis(labelAngle=0),
-            ),
-        xOffset=alt.XOffset("模型:N"),
-        y=alt.Y("平均PR-AUC:Q", scale=alt.Scale(domain=[0, 1])),
-    )
-    bars = base.mark_bar(size=20, cornerRadiusEnd=4).encode(
-        color=alt.Color("模型:N", scale=alt.Scale(domain=MODEL_NAMES.values(), range=[BLUE, AMBER])),
-        tooltip=["模型", "金额特征", "平均PR-AUC"],
-    )
-    labels = base.mark_text(dy=-8, fontSize=10, color="#334155").encode(
-        text=alt.Text("平均PR-AUC:Q", format=".3f"),
-    )
-    chart(
-        bars + labels,
-        170,
-    )
-    table(frame, {"平均PR-AUC": ".4f"})
     errors = report["误差分析"]
     st.subheader("误差分析")
-    st.caption(f"漏放损失前 3 笔占总漏放损失 {errors['漏放损失前3笔占比']:.2%}。")
+    share = errors["漏放损失前3笔占比"]
+    st.caption(f"漏放损失前 3 笔占总漏放损失 {share:.2%}。" if share is not None else "测试集无直接漏放损失。")
     table([{"类别": key, **errors[key]} for key in ("漏判", "误报")])
     st.caption("不同时间段的测试分布会变化，单笔大额漏放会拉高测试成本。")
 
@@ -438,12 +366,12 @@ def policy(report):
         chart(cost_bars + cost_labels, 145)
         st.subheader("测试集大额漏放案例")
         cases = pd.DataFrame(report["大额漏放案例"]).rename(
-            columns={"Time": "相对时间（秒）", "Amount": "交易金额", "风险概率": "校准欺诈概率"}
+            columns={"Time": "相对时间（秒）", "Amount": "交易金额"}
         )
         if cases.empty:
             st.info("没有测试集漏放案例。")
         else:
-            table(cases.head(5).to_dict("records"), {"交易金额": ",.2f", "校准欺诈概率": ".4%"})
+            table(cases.head(5).to_dict("records"), {"交易金额": ",.2f", "风险评分": ".4%"})
     scenarios = report["成本敏感性分析"]
     with st.expander("查看成本敏感性明细和成本假设"):
         table(
@@ -491,7 +419,7 @@ def feature_view(rows, signed=False):
     else:
         base = alt.Chart(frame).encode(y=alt.Y("特征:N", sort=frame["特征"].tolist(), title=None))
         bars = base.mark_bar(size=18, cornerRadiusEnd=4, color=INDIGO).encode(
-            x=alt.X("重要性:Q", title="平均绝对 SHAP 值", scale=alt.Scale(domain=[0, extent]), axis=alt.Axis(gridDash=[2, 3], gridColor="#E2E8F0")),
+            x=alt.X("重要性:Q", title="特征重要性（分裂增益占比）", scale=alt.Scale(domain=[0, extent]), axis=alt.Axis(gridDash=[2, 3], gridColor="#E2E8F0")),
             tooltip=["特征", alt.Tooltip("重要性:Q", format=".4f")],
         )
         labels = base.mark_text(align="left", dx=4, fontSize=11, fontWeight=600, color="#334155").encode(x="标签位置:Q", text="数值标签:N")
@@ -500,13 +428,16 @@ def feature_view(rows, signed=False):
 
 
 def features(report):
-    header("特征解释", "逻辑回归系数方向与 XGBoost TreeSHAP 全局贡献")
+    header("特征解释", "逻辑回归系数方向与 XGBoost 特征重要性对照")
+    selected_xgboost = report["\u9009\u5b9a\u6a21\u578b"] == "XGBoost"
+    left_title = "\u5bf9\u7167\u6a21\u578b \u00b7 \u903b\u8f91\u56de\u5f52\u6807\u51c6\u5316\u7cfb\u6570" if selected_xgboost else "\u9009\u5b9a\u6a21\u578b \u00b7 \u903b\u8f91\u56de\u5f52\u6807\u51c6\u5316\u7cfb\u6570"
+    right_title = "\u9009\u5b9a\u6a21\u578b \u00b7 XGBoost \u7279\u5f81\u91cd\u8981\u6027" if selected_xgboost else "\u5bf9\u7167\u6a21\u578b \u00b7 XGBoost \u7279\u5f81\u91cd\u8981\u6027"
     left, right = st.columns(2)
     with left, st.container(border=True):
-        st.subheader("选定模型 · 逻辑回归标准化系数")
+        st.subheader(left_title)
         feature_view(report["LR系数"], True)
     with right, st.container(border=True):
-        st.subheader("对照模型 · XGBoost TreeSHAP")
+        st.subheader(right_title)
         feature_view(report["特征重要性"], False)
     with st.expander("展开查看完整数值明细表（Top-10）", expanded=False):
         left, right = st.columns(2)
@@ -514,7 +445,7 @@ def features(report):
             table(feature_detail_frame(report["LR系数"]).to_dict("records"), {"系数": "+.4f", "绝对值": ".4f"})
         with right:
             table(feature_detail_frame(report["特征重要性"]).to_dict("records"), {"重要性": ".4f"})
-    st.markdown('<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-left:3px solid #0EA5E9;border-radius:8px;padding:.75rem 1rem;color:#334155">V1–V28 是 PCA 转换后的匿名特征，无法还原为设备、商户或地域。系数方向与 SHAP 值描述模型关联，不表示欺诈原因。</div>', unsafe_allow_html=True)
+    st.markdown('<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-left:3px solid #0EA5E9;border-radius:8px;padding:.75rem 1rem;color:#334155">V1–V28 是 PCA 转换后的匿名特征，无法还原为设备、商户或地域。系数方向与特征重要性只描述模型关联，不表示欺诈原因。</div>', unsafe_allow_html=True)
 
 
 def select_ai_question(question):
@@ -537,11 +468,11 @@ def ai_page(report, revision):
         table([{"字段": k, "内容": str(v)[:180]} for k, v in context.items()])
         st.caption("不含逐笔交易记录。")
     questions = (
-        "两个模型在滚动窗口表现如何？",
-        "Platt 校准改善了什么？",
+        "逻辑回归和 XGBoost 在验证集表现如何？",
+        "测试集漏判和误报情况如何？",
         "测试集复核容量使用了多少？",
         "测试集模拟成本由哪些部分构成？",
-        "哪些特征贡献最明显？",
+        "哪些特征对风控评分影响最明显？",
     )
     selected_question = st.session_state.get("ai_selected_question")
     for group_index, group in enumerate((questions[:3], questions[3:])):
