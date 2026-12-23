@@ -12,6 +12,7 @@ from fraud_model import (
     ACTIONS,
     RAW_FEATURES,
     CostParameters,
+    apply_review_limit,
     build_features,
     classify_actions,
     validate_transactions,
@@ -30,12 +31,15 @@ def predict_scores(model, frame):
     return scores
 
 
-def scored_transactions(frame, scores, review_threshold, block_threshold):
+def scored_transactions(frame, scores, review_threshold, block_threshold, review_capacity=None):
     result = frame[["Time", "Amount"]].reset_index(drop=True)
     if "Class" in frame:
         result["欺诈标签"] = frame.Class.to_numpy(dtype=int)
     result["风险评分"] = scores
-    result["处置动作"] = classify_actions(scores, review_threshold, block_threshold)
+    actions = classify_actions(scores, review_threshold, block_threshold)
+    if review_capacity is not None:
+        actions = apply_review_limit(actions, scores, review_capacity)
+    result["处置动作"] = actions
     return result
 
 
@@ -72,7 +76,14 @@ def score_csv(input_path, bundle_path, output_path):
     frame = validate_transactions(raw)
     bundle = load_bundle(artifact)
     scores = predict_scores(bundle["model"], frame)
-    scored = scored_transactions(frame, scores, bundle["review_threshold"], bundle["block_threshold"])
+    cost_params = CostParameters(**bundle["cost_parameters"])
+    scored = scored_transactions(
+        frame,
+        scores,
+        bundle["review_threshold"],
+        bundle["block_threshold"],
+        review_capacity=cost_params.review_capacity,
+    )
     queue = make_alert_queue(scored)
     output.parent.mkdir(parents=True, exist_ok=True)
     queue.to_csv(output, index=False, encoding="utf-8-sig")

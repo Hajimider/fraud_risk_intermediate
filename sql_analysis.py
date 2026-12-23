@@ -1,9 +1,11 @@
 """使用标准库 SQLite 执行本地欺诈数据概况查询。"""
 
+import numbers
 import sqlite3
 import struct
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent
@@ -18,13 +20,37 @@ def analyze_transactions(frame):
     if frame.empty:
         raise ValueError("交易表不能为空")
     data = frame[ANALYSIS_COLUMNS]
-    other_columns = [frame[column].to_numpy(copy=False) for column in frame.columns if column not in ANALYSIS_COLUMNS]
-    pack = struct.Struct(f"{len(other_columns)}d").pack
+    other_frame = frame[[column for column in frame.columns if column not in ANALYSIS_COLUMNS]]
+    other_columns = [other_frame[column].to_numpy(copy=False) for column in other_frame.columns]
+    all_numeric = all(
+        pd.api.types.is_float_dtype(dtype)
+        or (pd.api.types.is_integer_dtype(dtype) and not pd.api.types.is_bool_dtype(dtype))
+        for dtype in other_frame.dtypes
+    )
+    pack = struct.Struct(f"{len(other_columns)}d").pack if all_numeric else None
+
+    def _encode_value(value):
+        if pd.isna(value):
+            return b"N"
+        if isinstance(value, bool | np.bool_):
+            return b"B\x01" if value else b"B\x00"
+        if isinstance(value, numbers.Integral):
+            raw = str(int(value)).encode("ascii")
+            return b"I" + struct.pack("<I", len(raw)) + raw
+        if isinstance(value, numbers.Real):
+            num = float(value)
+            return b"R" + struct.pack("d", 0.0 if num == 0.0 else num)
+        if isinstance(value, bytes):
+            return b"Y" + struct.pack("<I", len(value)) + value
+        text = str(value).encode("utf-8", errors="surrogatepass")
+        return b"S" + struct.pack("<I", len(text)) + text
 
     def feature_key(rowid):
-        # 只在三列键有碰撞时调用，补上其余数值特征的精确二进制键。
-        values = (column[rowid - 1] for column in other_columns)
-        return pack(*(float("nan") if pd.isna(value) else value or 0.0 for value in values))
+        # 只在三列键有碰撞时调用，补上其余列（含非数值列）的精确二进制键。
+        idx = rowid - 1
+        if pack is not None:
+            return pack(*(float("nan") if pd.isna(col[idx]) else float(col[idx]) or 0.0 for col in other_columns))
+        return b"".join(_encode_value(col[idx]) for col in other_columns)
 
     connection = sqlite3.connect(":memory:")
     try:
@@ -76,7 +102,7 @@ def analyze_transactions(frame):
         "交易总数": int(totals.transaction_count),
         "欺诈笔数": int(totals.fraud_count),
         "欺诈率": float(totals.fraud_count / totals.transaction_count),
-        "缺失值总数": int(totals.missing_values),
+        "缺失值总数": int(frame.isna().sum().sum()),
         "关键列缺失": {key: int(totals[f"missing_{key.lower()}"]) for key in ANALYSIS_COLUMNS},
         "重复行数": int(totals.duplicate_rows),
         "三列键重复行数": int(totals.key_duplicate_rows),

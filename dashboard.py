@@ -808,6 +808,8 @@ def risk_distribution_frame(rows):
 @st.cache_data(show_spinner=False)
 def sql_amount_bins_frame(rows):
     frame = pd.DataFrame(rows)
+    if frame.empty:
+        return pd.DataFrame(columns=["金额区间", "欺诈标签", "交易笔数", "平均金额", "标签"])
     frame["标签"] = frame["欺诈标签"].map({0: "正常", 1: "欺诈"})
     return frame
 
@@ -834,6 +836,8 @@ def psi_chart_frame(bins):
 @st.cache_data(show_spinner=False)
 def feature_chart_frame(rows, signed=False):
     frame = pd.DataFrame(rows[:10]).copy()
+    if frame.empty:
+        return frame, 1.0
     frame["特征"] = frame["特征"].map(feature_name)
     if signed:
         maximum = float(frame["系数"].abs().max())
@@ -853,7 +857,10 @@ def feature_chart_frame(rows, signed=False):
 
 @st.cache_data(show_spinner=False)
 def feature_detail_frame(rows):
-    return pd.DataFrame(rows[:10]).assign(特征=lambda frame: frame["特征"].map(feature_name))
+    frame = pd.DataFrame(rows[:10])
+    if frame.empty or "特征" not in frame:
+        return frame
+    return frame.assign(特征=lambda df: df["特征"].map(feature_name))
 
 
 def model_name(value):
@@ -878,6 +885,88 @@ def cost_change_label(change):
         return "较全部放行持平"
     direction = "上升" if change > 0 else "下降"
     return f"较全部放行{direction} {abs(change):.1%}"
+
+
+def format_cost_change_pct(change):
+    return f"{change:+.1%}" if change is not None else "—"
+
+
+def hourly_trend_note(report):
+    hourly_scope = report.get("SQL数据概况", {}).get("小时画像口径", {})
+    return "0%–70% 训练集，已剔除末小时" if hourly_scope.get("排除末小时") else "0%–70% 训练集，保留全部小时"
+
+
+def roc_auc_range_note(comp):
+    if "验证ROC-AUC" not in comp:
+        return "ROC-AUC 暂无"
+    roc_vals = comp["验证ROC-AUC"].dropna()
+    if roc_vals.empty:
+        return "ROC-AUC 暂无"
+    low, high = float(roc_vals.min()), float(roc_vals.max())
+    return f"ROC-AUC {low:.4f}" if low == high else f"ROC-AUC 范围 {low:.4f}–{high:.4f}"
+
+
+def error_breakdown_note(errors):
+    missed_count = int(errors["漏判"]["笔数"])
+    share = errors.get("漏放损失前3笔占比")
+    if missed_count == 0:
+        return "当前冻结阈值下测试集零漏判，无直接漏放损失。"
+    if share is None:
+        return f"共漏判 {missed_count:,} 笔，暂无直接漏放损失记录。"
+    if missed_count <= 3:
+        return f"共漏判 {missed_count:,} 笔，全部漏放占直接损失 {share:.2%}。"
+    return f"共漏判 {missed_count:,} 笔，前 3 笔大额漏放占直接损失 {share:.2%}。"
+
+
+def dedup_axis_upper(cmp_rows):
+    max_pr = max((float(row["测试PR-AUC"]) for row in cmp_rows), default=0.0)
+    return min(1.0, max(0.90, max_pr * 1.08))
+
+
+def dedup_summary_note(dedup_rows):
+    if not dedup_rows:
+        return "暂无去重对照记录。"
+    max_delta = max(max(abs(float(r["验证变化"])), abs(float(r["测试变化"]))) for r in dedup_rows)
+    orig_winner = max(dedup_rows, key=lambda r: float(r["原验证PR-AUC"]))["模型"]
+    dedup_winner = max(dedup_rows, key=lambda r: float(r["去重验证PR-AUC"]))["模型"]
+    winner_text = (
+        "选型结论未变"
+        if orig_winner == dedup_winner
+        else f"选型由 {model_name(orig_winner)} 变为 {model_name(dedup_winner)}"
+    )
+    return f"最大绝对波动 {max_delta:.4f}，{winner_text}。"
+
+
+def sensitivity_review_note(scenarios):
+    if not scenarios:
+        return "暂无敏感性分析结果。"
+    direct_only = [
+        f"{row['欺诈损失倍数']:g}× / {row['误拦成本']:g}"
+        for row in scenarios
+        if row.get("复核笔数", 0) == 0 and row.get("拦截笔数", 0) > 0
+    ]
+    if not direct_only:
+        return "每组重搜验证阈值；全部场景均保留人工复核层。"
+    if len(direct_only) == len(scenarios):
+        return "每组重搜验证阈值；全部场景均取消复核层直接拦截。"
+    prefix = "仅 " if len(direct_only) == 1 else "以下场景 "
+    return f"每组重搜验证阈值；{prefix}{'、'.join(direct_only)} 取消复核层直接拦截。"
+
+
+def layer_contribution_note(layers):
+    by_action = {row["处置动作"]: float(row["减损贡献"]) for row in layers}
+
+    def desc(name):
+        if name not in by_action:
+            return f"{name}层暂无数据"
+        value = by_action[name]
+        if value > 0:
+            return f"{name}层净减损 {value:+,.2f}"
+        if value < 0:
+            return f"{name}层净增成本 {value:+,.2f}"
+        return f"{name}层持平"
+
+    return f"命中率 = 欺诈数 / 笔数；减损相对该层全放行。{desc('复核')}，{desc('拦截')}。"
 
 
 def read_optional_csv(path):
@@ -958,7 +1047,7 @@ def overview(report, hour_profile):
 
     with right, st.container(border=True):
         profile = hour_profile
-        card_header("训练段小时趋势", "0%–70% 训练集，已剔除末小时")
+        card_header("训练段小时趋势", hourly_trend_note(report))
         if profile.empty:
             st.info("暂无覆盖时长足够的训练小时。")
         else:
@@ -1078,12 +1167,16 @@ def overview(report, hour_profile):
         ):
             with column:
                 band = amounts.loc[amounts["标签"] == label]
+                if band.empty:
+                    st.info(f"暂无{caption}金额分箱数据。")
+                    continue
+                max_count = float(band["交易笔数"].max())
                 base = alt.Chart(band).encode(
                     y=alt.Y("金额区间:N", sort=band_order, title=None),
                     x=alt.X(
                         "交易笔数:Q",
                         title=caption,
-                        scale=alt.Scale(domain=[0, float(band["交易笔数"].max()) * 1.24]),
+                        scale=alt.Scale(domain=[0, max(1.0, max_count * 1.24)]),
                         axis=alt.Axis(format="~s", tickCount=4),
                     ),
                 )
@@ -1167,11 +1260,11 @@ def models(report):
             height=106,
         )
         if len(comp) >= 2:
-            pr_vals = dict(zip(comp["模型"], comp["验证PR-AUC"], strict=True))
-            gap = max(pr_vals.values()) - min(pr_vals.values())
+            pr_vals = comp["验证PR-AUC"].dropna()
+            gap = float(pr_vals.max() - pr_vals.min()) if not pr_vals.empty else 0.0
             st.markdown(
                 f'<div class="inline-ci"><span>PR-AUC 差值 <strong>+{gap:.4f}</strong></span>'
-                f"<span>ROC-AUC 均超 0.98</span></div>",
+                f"<span>{html.escape(roc_auc_range_note(comp))}</span></div>",
                 unsafe_allow_html=True,
             )
 
@@ -1242,8 +1335,7 @@ def models(report):
             height=106,
         )
         st.markdown(
-            '<div class="card-sub" style="margin-top:4px">'
-            "前几笔大额漏放推高了直接损失。</div>",
+            f'<div class="card-sub" style="margin-top:4px">{html.escape(error_breakdown_note(errors))}</div>',
             unsafe_allow_html=True,
         )
 
@@ -1342,31 +1434,32 @@ def models(report):
                     label = model_name(row["模型"]).replace("类别加权", "").strip()
                     cmp_rows.append({"模型": label, "版本": "原始训练", "测试PR-AUC": row["原测试PR-AUC"]})
                     cmp_rows.append({"模型": label, "版本": "去重训练", "测试PR-AUC": row["去重测试PR-AUC"]})
-                cmp_chart = (
-                    alt.Chart(pd.DataFrame(cmp_rows))
-                    .mark_bar(size=10, cornerRadiusEnd=2)
-                    .encode(
-                        y=alt.Y("模型:N", sort=["逻辑回归", "XGBoost"], title=None),
-                        yOffset=alt.YOffset("版本:N", sort=["原始训练", "去重训练"]),
-                        x=alt.X(
-                            "测试PR-AUC:Q",
-                            title="测试集 PR-AUC 对照",
-                            scale=alt.Scale(domain=[0.0, 0.90]),
-                            axis=alt.Axis(tickCount=4),
-                        ),
-                        color=alt.Color(
-                            "版本:N",
-                            scale=alt.Scale(domain=["原始训练", "去重训练"], range=[LAVENDER, CYAN]),
-                            legend=alt.Legend(orient="top", direction="horizontal", title=None, offset=4),
-                        ),
-                        tooltip=["模型", "版本", alt.Tooltip("测试PR-AUC:Q", format=".4f")],
+                if cmp_rows:
+                    cmp_chart = (
+                        alt.Chart(pd.DataFrame(cmp_rows))
+                        .mark_bar(size=10, cornerRadiusEnd=2)
+                        .encode(
+                            y=alt.Y("模型:N", sort=["逻辑回归", "XGBoost"], title=None),
+                            yOffset=alt.YOffset("版本:N", sort=["原始训练", "去重训练"]),
+                            x=alt.X(
+                                "测试PR-AUC:Q",
+                                title="测试集 PR-AUC 对照",
+                                scale=alt.Scale(domain=[0.0, dedup_axis_upper(cmp_rows)]),
+                                axis=alt.Axis(tickCount=4),
+                            ),
+                            color=alt.Color(
+                                "版本:N",
+                                scale=alt.Scale(domain=["原始训练", "去重训练"], range=[LAVENDER, CYAN]),
+                                legend=alt.Legend(orient="top", direction="horizontal", title=None, offset=4),
+                            ),
+                            tooltip=["模型", "版本", alt.Tooltip("测试PR-AUC:Q", format=".4f")],
+                        )
                     )
-                )
-                chart(cmp_chart, 108)
+                    chart(cmp_chart, 108)
                 st.markdown(
-                    '<div class="card-sub" style="margin-top:2px">'
-                    "波动在 ±0.005 内，选型结论未变。"
-                    "</div>",
+                    f'<div class="card-sub" style="margin-top:2px">'
+                    f"{html.escape(dedup_summary_note(dedup['模型对照']))}"
+                    f"</div>",
                     unsafe_allow_html=True,
                 )
 
@@ -1382,13 +1475,17 @@ def policy_what_if(thresholds, assumptions):
         "冻结双阈值重算成本；超容量的低分复核单退回放行，拦截单不变。</div>",
         unsafe_allow_html=True,
     )
+    default_multiplier = float(assumptions["欺诈损失倍数"])
+    default_review_cost = float(assumptions["单笔人工复核费用"])
+    default_false_cost = float(assumptions["单笔误拦成本"])
+    default_capacity = float(100 * assumptions["复核容量"])
     left, right = st.columns(2, gap="medium")
     with left:
-        multiplier = st.slider("欺诈损失倍数", 0.0, 5.0, float(assumptions["欺诈损失倍数"]), 0.1)
-        review_cost = st.slider("单笔人工复核费用", 0.0, 20.0, float(assumptions["单笔人工复核费用"]), 0.5)
+        multiplier = st.slider("欺诈损失倍数", 0.0, max(5.0, default_multiplier), default_multiplier, 0.1)
+        review_cost = st.slider("单笔人工复核费用", 0.0, max(20.0, default_review_cost), default_review_cost, 0.5)
     with right:
-        false_cost = st.slider("单笔误拦成本", 0.0, 30.0, float(assumptions["单笔误拦成本"]), 0.5)
-        capacity = st.slider("复核容量上限（%）", 0.0, 10.0, 100 * assumptions["复核容量"], 0.1)
+        false_cost = st.slider("单笔误拦成本", 0.0, max(30.0, default_false_cost), default_false_cost, 0.5)
+        capacity = st.slider("复核容量上限（%）", 0.0, max(10.0, default_capacity), default_capacity, 0.1)
     parameters = CostParameters(
         fraud_loss_multiplier=multiplier,
         false_block_cost=false_cost,
@@ -1530,8 +1627,8 @@ def policy(report):
         )
         chart(rect + text, 310)
         st.markdown(
-            '<div class="card-sub" style="margin-top:4px">'
-            "每组重搜验证阈值；仅 2× / 3 取消复核层直接拦截。</div>",
+            f'<div class="card-sub" style="margin-top:4px">'
+            f"{html.escape(sensitivity_review_note(report['成本敏感性分析']))}</div>",
             unsafe_allow_html=True,
         )
 
@@ -1612,9 +1709,9 @@ def policy(report):
                     height=142,
                 )
                 st.markdown(
-                    '<div class="note-strip" style="margin-top:6px">'
-                    "命中率 = 欺诈数 / 笔数；减损相对该层全放行。复核层净增成本，降本主要靠拦截层。"
-                    "</div>",
+                    f'<div class="note-strip" style="margin-top:6px">'
+                    f"{html.escape(layer_contribution_note(layers))}"
+                    f"</div>",
                     unsafe_allow_html=True,
                 )
             else:
@@ -1666,13 +1763,13 @@ def policy(report):
                         "数据段": "验证集",
                         "复核率": thresholds["复核率"] * 100,
                         "模拟成本": thresholds["模拟成本"],
-                        "成本变化": f"{thresholds['相对全部放行成本变化']:+.1%}",
+                        "成本变化": format_cost_change_pct(thresholds["相对全部放行成本变化"]),
                     },
                     {
                         "数据段": "测试集",
                         "复核率": costs["复核率"] * 100,
                         "模拟成本": costs["模拟成本"],
-                        "成本变化": f"{costs['相对全部放行成本变化']:+.1%}",
+                        "成本变化": format_cost_change_pct(costs["相对全部放行成本变化"]),
                     },
                 ]
                 render_table(
@@ -1687,6 +1784,9 @@ def policy(report):
 
 def feature_view(rows, signed=False):
     frame, extent = feature_chart_frame(rows, signed)
+    if frame.empty:
+        st.info("暂无特征重要性数据。")
+        return
     if signed:
         base = alt.Chart(frame).encode(y=alt.Y("特征:N", sort=frame["特征"].tolist(), title=None))
         bars = base.mark_bar(size=18, cornerRadiusEnd=3).encode(
@@ -1876,9 +1976,18 @@ def ai_page(report, revision):
 
     if "ai_result" in st.session_state:
         asked, result = st.session_state["ai_result"]
+        mode = result.get("mode", "offline")
+        error_msg = result.get("error")
         with st.container(key="ai-answer", border=True):
-            source_label = f"在线模型 · {config.model}" if result["mode"] == "ai" else "离线摘要"
-            pill_cls = "good" if result["mode"] == "ai" else ""
+            if mode == "ai":
+                source_label = f"在线模型 · {config.model}"
+                pill_cls = "good"
+            elif mode == "offline-fallback":
+                source_label = "离线降级"
+                pill_cls = "warn"
+            else:
+                source_label = "离线摘要"
+                pill_cls = ""
             st.markdown(
                 f'<div class="answer-eyebrow">'
                 f'<span class="answer-label">分析摘要 · {html.escape(asked)}</span>'
@@ -1886,6 +1995,8 @@ def ai_page(report, revision):
                 f"</div>",
                 unsafe_allow_html=True,
             )
+            if mode == "offline-fallback" or error_msg:
+                st.warning(str(error_msg or "在线服务不可用，已降级为同主题离线摘要。"))
             st.markdown(result["answer"])
             tags = "".join(f'<span class="source-tag">{html.escape(field)}</span>' for field in result["sources"])
             st.markdown(f'<div class="source-footer"><span>引用报告字段</span>{tags}</div>', unsafe_allow_html=True)
@@ -1913,7 +2024,7 @@ with st.sidebar:
     )
     page = st.radio("视图", PAGES, label_visibility="collapsed")
     delta = report["测试成本"]["相对全部放行成本变化"]
-    delta_str = f"{delta:+.1%}" if delta is not None else "—"
+    delta_str = format_cost_change_pct(delta)
     delta_cls = "sidebar-v pos" if (delta is not None and delta < 0) else "sidebar-v"
     st.markdown(
         '<div class="sidebar-snapshot">'

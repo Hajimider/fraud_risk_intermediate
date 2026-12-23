@@ -7,7 +7,7 @@ ULB 信用卡数据离线风控实验：SQLite 数据画像、按时间切分建
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](requirements.txt)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.61.1-FF4B4B?logo=streamlit&logoColor=white)](dashboard.py)
 [![SQLite](https://img.shields.io/badge/SQL-SQLite-4479A1?logo=sqlite&logoColor=white)](sql/fraud_eda.sql)
-[![Tests](https://img.shields.io/badge/Pytest-19%20passed-0A9EDC?logo=pytest&logoColor=white)](tests/test_core.py)
+[![Tests](https://img.shields.io/badge/Pytest-32%20passed-0A9EDC?logo=pytest&logoColor=white)](tests/)
 [![Ruff](https://img.shields.io/badge/Ruff-checked-261230?logo=ruff&logoColor=white)](pyproject.toml)
 
 [快速开始](#快速开始) · [实验流程](#实验流程) · [看板与结果复盘](#看板与结果复盘) · [数据与决策口径](#数据与决策口径) · [完整报告 JSON](reports/latest.json) · [业务分析](docs/业务分析报告.md) · [运行与部署](docs/运行与部署.md)
@@ -66,7 +66,7 @@ python run.py train --data data/creditcard.csv --trees 160 --seed 42
 python run.py score --input new_transactions.csv --bundle artifacts/model_bundle.joblib --output reports/new_alert_queue.csv
 ```
 
-`score` 会忽略输入里自带的 `Class` 列，只保留进入复核或拦截队列的明细，按动作优先级和风险评分降序排。代码检查和测试命令（已接进 `.github/workflows/ci.yml`）：
+`score` 会忽略输入里自带的 `Class` 列，按工件内 `cost_parameters.review_capacity` 执行复核容量截断（超容低分复核单降级放行），只保留进入复核或拦截队列的明细，按动作优先级和风险评分降序排。代码检查和测试命令（已接进 `.github/workflows/ci.yml`）：
 
 ```bash
 python -m ruff check .
@@ -77,7 +77,7 @@ python -m pytest -q
 
 [![交易反欺诈分析流程：数据检查、时间切分、模型比较与风险决策](docs/images/fraud-analysis-flow.png)](docs/images/fraud-analysis-flow.png)
 
-整条链路分四段：SQLite 只导入训练集（0%–70%）的 `Time`、`Amount`、`Class` 三列，算缺失、重复、金额分箱和相对小时趋势；拿同样的 29 维原始特征（`Amount` + `V1`–`V28`）分别拟合逻辑回归（`Pipeline(StandardScaler, LogisticRegression)`）和未标准化的 XGBoost（160 棵树），按验证集 PR-AUC 定主模型；再用高分尾部加密网格在 2% 复核上限下搜最低成本双阈值；最后冻结模型和阈值，在 85%–100% 测试段跑完评估、三层复盘、Bootstrap 置信区间、训练去重对照和 PSI 监控。
+整条链路分四段：SQLite 只导入训练集（0%–70%）的 `Time`、`Amount`、`Class` 三列，配合全列缺失核查、碰撞回补去重、金额分箱和相对小时趋势完成数据画像；拿同样的 29 维原始特征（`Amount` + `V1`–`V28`）分别拟合逻辑回归（`Pipeline(StandardScaler, LogisticRegression)`）和未标准化的 XGBoost（160 棵树），按验证集 PR-AUC 定主模型；再用高分尾部加密网格在 2% 复核上限下搜最低成本双阈值；最后冻结模型和阈值，在 85%–100% 测试段跑完评估、三层复盘、Bootstrap 置信区间、训练去重对照和 PSI 监控。
 
 ## 看板与结果复盘
 
@@ -91,7 +91,7 @@ python -m pytest -q
 
 [![SQLite 数据画像：缺失与重复检查、分标签金额分位及金额区间分布](docs/images/dashboard-sql.png)](docs/images/dashboard-sql.png)
 
-SQLite 画像只看 0%–70% 训练集，且只导入 `Time`、`Amount`、`Class` 三列。缺失值为 0；三列键重复 3,733 行，只在键碰撞时经自定义函数回补其余字段精算后，全字段重复行是 705 行。金额明显偏态：正常交易均值 89.43、中位数 22.90，欺诈交易均值 116.42、中位数只有 11.40。381 笔欺诈里有 187 笔落在 0–10 区间，是少数大额盗刷把均值拽上去了。
+SQLite 画像只看 0%–70% 训练集，SQL 表只导入 `Time`、`Amount`、`Class` 三列；缺失值总数按全列统计（本段为 0）。三列键重复 3,733 行，只在键碰撞时经自定义函数回补其余字段精算后（兼容非数值附加列），全字段重复行是 705 行。金额明显偏态：正常交易均值 89.43、中位数 22.90，欺诈交易均值 116.42、中位数只有 11.40。381 笔欺诈里有 187 笔落在 0–10 区间，是少数大额盗刷把均值拽上去了。
 
 ### 2. 模型评估、PSI 与去重对照
 
@@ -149,7 +149,7 @@ XGBoost 在两个指标上都微弱领先，按验证集 PR-AUC 选定为 XGBoos
 
 [![AI 分析：单行引擎状态条、预设问题与离线摘要入口](docs/images/dashboard-ai.png)](docs/images/dashboard-ai.png)
 
-顶部只留一行引擎状态条（连接配置和脱敏摘要字段折在下面）。点击预设问题只会回填输入框，点「生成分析」才执行。未配密钥或接口报错时回退到同主题离线摘要；在根目录 `.env` 配 `AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY`、`AI_TIMEOUT_SECONDS`（也兼容 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`）即可连在线模型。不会上传原始 CSV 或逐笔交易，详见 [运行与部署](docs/运行与部署.md)。
+顶部只留一行引擎状态条（连接配置和脱敏摘要字段折在下面）。点击预设问题只会回填输入框，点「生成分析」才执行。未配密钥或接口报错时回退到同主题离线摘要（接口报错降级时在界面标注「离线降级」并弹出告警提示）；在根目录 `.env` 配 `AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY`、`AI_TIMEOUT_SECONDS`（也兼容 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`）即可连在线模型。不会上传原始 CSV 或逐笔交易，详见 [运行与部署](docs/运行与部署.md)。
 
 ## 数据与决策口径
 
@@ -188,9 +188,9 @@ fraud_risk_intermediate/
 ├── run.py                      # 命令行入口（demo / train / score / dashboard）
 ├── fraud_model.py              # 唯一 Time 切分、成本计算、分层复盘与顶部加密阈值搜索
 ├── experiments.py              # 模型对照、Bootstrap、训练去重对照、PSI 与工件导出
-├── scoring.py                  # 本地模型工件加载、离线批量打分与工单队列生成
-├── sql_analysis.py             # SQLite 内存库 3 列导入、碰撞精算重复与画像查询
-├── sql/fraud_eda.sql           # 缺失、重复、末小时排除与金额分箱 SQL
+├── scoring.py                  # 本地模型工件加载、批量打分（执行复核容量上限）与工单生成
+├── sql_analysis.py             # SQLite 3 列导入、全列缺失统计、碰撞精算重复（兼容非数值列）与画像查询
+├── sql/fraud_eda.sql           # 关键列缺失、重复、末小时排除与金额分箱 SQL
 ├── dashboard.py                # 暗夜风 5 页 Streamlit + Altair 看板
 ├── ai_assistant.py             # 双前缀 .env 读取、脱敏摘要、离线回退与在线问答
 ├── notebooks/                  # ULB 反欺诈建模与决策分析 Notebook（含运行输出）
@@ -201,7 +201,9 @@ fraud_risk_intermediate/
 │   ├── hour_profile.csv        # 第 0–35 小时交易量、欺诈率与平均金额
 │   └── alert_queue.csv         # 冻结策略导出的测试集复核/拦截工单（157 条）
 ├── docs/                       # 业务分析报告、运行部署说明、流程图与 6 张看板截图
-└── tests/test_core.py          # 19 项核心测试（防泄漏切分、阈值、SQLite、AI 降级与看板）
+└── tests/                      # 32 项单元测试与回归测试
+    ├── test_core.py            # 19 项核心测试（防泄漏切分、阈值、SQLite、AI 降级与看板）
+    └── test_scoring_and_metrics.py # 13 项测试（工件、批量评分截断、CLI、Bootstrap/PSI/去重、SQLite 与看板回归）
 ```
 
 `reports/test_scores.csv`、`reports/demo/` 和 `artifacts/model_bundle.joblib` 均已被 `.gitignore` 忽略。

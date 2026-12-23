@@ -137,6 +137,8 @@ def classify_actions(scores, review_threshold, block_threshold):
 
 def apply_review_limit(actions, scores, capacity):
     """在固定双阈值之外仅执行容量约束，按风险排序保留人工复核。"""
+    if not (np.isfinite(capacity) and 0 <= capacity <= 1):
+        raise ValueError("复核容量必须在0到1之间")
     actions = np.asarray(actions).copy()
     reviews = np.flatnonzero(actions == ACTIONS[1])
     limit = int(np.floor(len(actions) * capacity))

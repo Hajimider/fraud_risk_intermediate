@@ -272,7 +272,9 @@ def run_experiment(
     feature_importance = sorted(
         zip(RAW_FEATURES, importance.tolist(), strict=True), key=lambda pair: pair[1], reverse=True
     )[:15]
-    scored = scored_transactions(test, test_score, review_threshold, block_threshold)
+    scored = scored_transactions(
+        test, test_score, review_threshold, block_threshold, review_capacity=parameters.review_capacity
+    )
     y, _, *cost_arrays = action_cost_arrays(test.Class, test_score, test.Amount, parameters)
     layers = summarize_layers(y, scored["处置动作"].to_numpy(), cost_arrays)
     run_config = {

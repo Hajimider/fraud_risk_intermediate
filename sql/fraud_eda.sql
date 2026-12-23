@@ -43,7 +43,6 @@ SELECT
         WHEN Amount IS NULL THEN '缺失'
         WHEN Amount < 10 THEN '0–10'
         WHEN Amount < 50 THEN '10–50'
-        WHEN Amount IS NULL THEN '缺失'
         WHEN Amount < 100 THEN '50–100'
         WHEN Amount < 500 THEN '100–500'
         ELSE '500+'
@@ -55,5 +54,5 @@ FROM transactions
 GROUP BY amount_band, Class
 ORDER BY CASE amount_band
     WHEN '0–10' THEN 1 WHEN '10–50' THEN 2 WHEN '50–100' THEN 3
-    WHEN '100–500' THEN 4 ELSE 5
+    WHEN '100–500' THEN 4 WHEN '500+' THEN 5 WHEN '缺失' THEN 6 ELSE 7
 END, Class;
