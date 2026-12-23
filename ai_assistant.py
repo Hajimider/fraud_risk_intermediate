@@ -6,6 +6,7 @@ AI 只解释已有报告，不参与模型训练、阈值搜索或风险决策�
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -15,6 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib import request
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
@@ -324,6 +326,9 @@ def normalize_answer(text: str) -> str:
     return "\n".join(cleaned).strip()
 
 
+LOGGER = logging.getLogger(__name__)
+
+
 def answer_question(
     question: str,
     report: Mapping[str, Any] | None = None,
@@ -338,6 +343,7 @@ def answer_question(
     fallback = offline_answer(question, loaded_report)
     config = config if config is not None else load_ai_config(environ)
     if not config.ready:
+        LOGGER.info("AI 使用离线摘要：在线服务配置未就绪")
         return fallback
     url = config.base_url
     if not url.endswith("/chat/completions"):
@@ -377,5 +383,9 @@ def answer_question(
         if not answer:
             raise ValueError("回复为空")
         return {"mode": "ai", "answer": answer, "sources": fallback["sources"]}
-    except Exception:
+    except Exception as err:
+        if isinstance(err, HTTPError):
+            LOGGER.warning("AI 请求降级：HTTP %d", err.code)
+        else:
+            LOGGER.warning("AI 请求降级：%s", type(err).__name__)
         return {**fallback, "mode": "offline-fallback", "error": "在线服务请求失败，已生成同主题的离线分析。"}

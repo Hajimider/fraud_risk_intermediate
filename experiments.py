@@ -2,39 +2,58 @@
 
 import hashlib
 import json
-from dataclasses import replace
+import logging
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from platform import python_version
+from time import perf_counter
 
+import joblib
 import numpy as np
 import pandas as pd
+import sklearn
+import xgboost
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, roc_auc_score
+from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
 from fraud_model import (
+    DEFAULT_SEED,
+    DEFAULT_TREES,
     RAW_FEATURES,
     ROOT,
+    SPLIT_RATIOS,
     CostParameters,
+    action_cost_arrays,
     build_features,
     choose_policy,
     classification_metrics,
+    classify_actions,
     cost_of_actions,
     make_demo_data,
+    summarize_layers,
     time_split,
+    validate_transactions,
 )
+from scoring import BUNDLE_VERSION, make_alert_queue, predict_scores, scored_transactions
 from sql_analysis import analyze_transactions
+
+LOGGER = logging.getLogger(__name__)
+BOOTSTRAP_RESAMPLES = 500
 
 
 def _fit(train, kind, trees, seed):
-    scaler = StandardScaler()
-    x_train = scaler.fit_transform(build_features(train))
+    started = perf_counter()
     if kind == "logistic":
-        model = LogisticRegression(C=1.0, max_iter=1200, class_weight="balanced", random_state=seed)
-        model.fit(x_train, train.Class)
-    else:
+        model = Pipeline([
+            ("scaler", StandardScaler()),
+            ("model", LogisticRegression(C=1.0, max_iter=1200, class_weight="balanced", random_state=seed)),
+        ])
+    elif kind == "xgboost":
         model = XGBClassifier(
             n_estimators=trees,
             max_depth=4,
@@ -42,19 +61,99 @@ def _fit(train, kind, trees, seed):
             subsample=0.85,
             colsample_bytree=0.85,
             scale_pos_weight=float((train.Class == 0).sum() / (train.Class == 1).sum()),
-            eval_metric="aucpr",
             importance_type="gain",
             tree_method="hist",
             n_jobs=2,
             random_state=seed,
         )
-        model.fit(x_train, train.Class, verbose=False)
-    return model, scaler
+    else:
+        raise ValueError(f"未知模型：{kind}")
+    model.fit(build_features(train), train.Class)
+    LOGGER.info("%s 拟合 %d 笔交易，耗时 %.2f 秒", kind, len(train), perf_counter() - started)
+    return model
 
 
-def _predict(model, scaler, frame):
-    # 与策略搜索使用同一浮点精度，避免阈值比较时被舍入成 XGBoost 的 float32。
-    return model.predict_proba(scaler.transform(build_features(frame)))[:, 1].astype(float)
+def bootstrap_intervals(y, scores, amounts, review_threshold, block_threshold, parameters, seed=DEFAULT_SEED):
+    """对冻结模型和策略做分层行级 bootstrap，固定原测试段类别笔数。"""
+    y, scores, allow, review, block = action_cost_arrays(y, scores, amounts, parameters)
+    normal, fraud = np.flatnonzero(y == 0), np.flatnonzero(y == 1)
+    if not len(normal) or not len(fraud):
+        raise ValueError("Bootstrap 需包含正常与欺诈样本")
+    actions = classify_actions(scores, review_threshold, block_threshold)
+    losses = np.select([actions == "复核", actions == "拦截"], [review, block], default=allow)
+    rng = np.random.default_rng(seed)
+    ap, savings = [], []
+    for _ in range(BOOTSTRAP_RESAMPLES):
+        draw = np.concatenate((rng.choice(normal, len(normal)), rng.choice(fraud, len(fraud))))
+        ap.append(average_precision_score(y[draw], scores[draw]))
+        baseline = allow[draw].sum()
+        if baseline:
+            savings.append(1.0 - losses[draw].sum() / baseline)
+
+    def interval(values):
+        return np.percentile(values, [2.5, 97.5]).tolist() if len(values) else [None, None]
+
+    return {
+        "重采样次数": BOOTSTRAP_RESAMPLES,
+        "seed": seed,
+        "口径": "按实际标签分层重采样，固定测试类别笔数、模型和策略，使用百分位数区间",
+        "测试PR-AUC_95%CI": interval(ap),
+        "策略成本降幅_95%CI": interval(savings),
+    }
+
+
+def score_psi(train_scores, test_scores, bins=10):
+    """用训练分位区间比较训练、测试评分分布，保留零占比分箱。"""
+    train, test = np.asarray(train_scores, dtype=float), np.asarray(test_scores, dtype=float)
+    for sample in (train, test):
+        if sample.ndim != 1 or not len(sample) or not (np.isfinite(sample) & (sample >= 0) & (sample <= 1)).all():
+            raise ValueError("PSI 需要非空的 0 到 1 评分")
+    cutoffs = np.unique(np.quantile(train, np.linspace(0, 1, bins + 1)[1:-1]))
+    cutoffs = cutoffs[(cutoffs > 0) & (cutoffs < 1)]
+    edges = np.r_[0.0, cutoffs, 1.0]
+    train_share = np.histogram(train, bins=edges)[0] / len(train)
+    test_share = np.histogram(test, bins=edges)[0] / len(test)
+    epsilon = 1e-6
+    expected, observed = np.maximum(train_share, epsilon), np.maximum(test_share, epsilon)
+    expected, observed = expected / expected.sum(), observed / observed.sum()
+    contributions = (observed - expected) * np.log(observed / expected)
+    psi = float(contributions.sum())
+    return {
+        "评分PSI": psi,
+        "状态": "稳定" if psi < 0.10 else "轻度漂移" if psi < 0.25 else "明显漂移",
+        "口径": "训练评分十分位分箱（合并重复分界），占比下限 1e-6 后归一化",
+        "分箱": [
+            {"分数下界": lo, "分数上界": hi, "训练占比": tr, "测试占比": te, "PSI贡献": contribution}
+            for lo, hi, tr, te, contribution in zip(
+                edges[:-1], edges[1:], train_share, test_share, contributions, strict=True
+            )
+        ],
+    }
+
+
+def deduplication_check(train, validation, test, models, validation_scores, test_scores, trees, seed):
+    deduplicated = train.drop_duplicates()
+    comparison = []
+    for kind, original in models.items():
+        fitted = _fit(deduplicated, kind, trees, seed) if len(deduplicated) != len(train) else original
+        base_validation = float(average_precision_score(validation.Class, validation_scores[kind]))
+        base_test = float(average_precision_score(test.Class, test_scores[kind]))
+        adjusted_validation = float(average_precision_score(validation.Class, predict_scores(fitted, validation)))
+        adjusted_test = float(average_precision_score(test.Class, predict_scores(fitted, test)))
+        comparison.append({
+            "模型": kind,
+            "原验证PR-AUC": base_validation,
+            "去重验证PR-AUC": adjusted_validation,
+            "验证变化": adjusted_validation - base_validation,
+            "原测试PR-AUC": base_test,
+            "去重测试PR-AUC": adjusted_test,
+            "测试变化": adjusted_test - base_test,
+        })
+    return {
+        "剔除训练重复行": len(train) - len(deduplicated),
+        "口径": "只在训练段按全字段去重，重新拟合两类模型；验证、测试口径与模型选择保持冻结",
+        "模型对照": comparison,
+    }
 
 
 def risk_score_histogram(scores, review_threshold, block_threshold):
@@ -69,7 +168,7 @@ def risk_score_histogram(scores, review_threshold, block_threshold):
     starts = np.searchsorted(edges, values, side="right") - 1
     if not split_max_score:
         starts[values == 1.0] = len(edges) - 2
-    actions = np.where(values >= block_threshold, "拦截", np.where(values >= review_threshold, "复核", "放行"))
+    actions = classify_actions(values, review_threshold, block_threshold)
     rows = []
     for index, low_label in enumerate(labels):
         matches = starts == index
@@ -115,22 +214,29 @@ def analyze_errors(test, test_score, threshold, parameters):
     }, missed.head(10).to_dict("records")
 
 
-def run_experiment(data_path=None, rows=12000, trees=80, seed=42, output_dir=ROOT / "reports"):
+def run_experiment(
+    data_path=None, rows=12000, trees=DEFAULT_TREES, seed=DEFAULT_SEED, output_dir=None, bundle_path=None
+):
+    started = perf_counter()
+    if trees < 1 or not 0 <= seed <= 2**32 - 1:
+        raise ValueError("trees 必须为正整数，seed 必须在 0 到 2**32-1 之间")
+    if output_dir is None:
+        output_dir = ROOT / "reports" if data_path else ROOT / "reports" / "demo"
+    output = Path(output_dir)
+    if bundle_path is None:
+        location = ROOT if data_path and output.resolve() == ROOT / "reports" else output
+        bundle_path = location / "artifacts" / "model_bundle.joblib"
+    bundle_path = Path(bundle_path)
     frame = pd.read_csv(data_path) if data_path else make_demo_data(rows, seed)
+    frame = validate_transactions(frame, require_labels=True)
     source = "ULB creditcard.csv" if data_path else "合成演示数据"
-    required = ["Time", "Class", *RAW_FEATURES]
-    missing = set(required) - set(frame.columns)
-    if missing:
-        raise ValueError(f"数据缺少字段：{', '.join(sorted(missing))}")
-    frame = frame[required].apply(pd.to_numeric, errors="coerce")
-    if not np.isfinite(frame.to_numpy()).all() or not frame.Class.isin([0, 1]).all():
-        raise ValueError("输入数据必须为无缺失有限数值，Class 只能为 0 或 1")
     train, validation, test = time_split(frame)
     if any(part.Class.nunique() != 2 for part in (train, validation, test)):
         raise ValueError("训练集、验证集和测试集都需包含正常与欺诈样本")
+    LOGGER.info("按时序切分为 %d / %d / %d 笔", len(train), len(validation), len(test))
     analysis, hourly = analyze_transactions(train)
     models = {kind: _fit(train, kind, trees, seed) for kind in ("logistic", "xgboost")}
-    validation_scores = {kind: _predict(*pair, validation) for kind, pair in models.items()}
+    validation_scores = {kind: predict_scores(model, validation) for kind, model in models.items()}
     comparison = [
         {
             "模型": kind,
@@ -144,7 +250,8 @@ def run_experiment(data_path=None, rows=12000, trees=80, seed=42, output_dir=ROO
     parameters = CostParameters()
     policy = choose_policy(validation.Class, validation_score, amounts=validation.Amount, cost_params=parameters)
     review_threshold, block_threshold = policy["复核阈值"], policy["拦截阈值"]
-    test_score = _predict(*models[kind], test)
+    test_scores = {name: predict_scores(model, test) for name, model in models.items()}
+    test_score = test_scores[kind]
     metrics = classification_metrics(test.Class, test_score, review_threshold)
     test_cost = cost_of_actions(
         test.Class, test_score, review_threshold, block_threshold, amounts=test.Amount, cost_params=parameters
@@ -153,11 +260,11 @@ def run_experiment(data_path=None, rows=12000, trees=80, seed=42, output_dir=ROO
     errors, missed_cases = analyze_errors(test, test_score, review_threshold, parameters)
     histogram = risk_score_histogram(test_score, review_threshold, block_threshold)
 
-    lr_model, _ = models["logistic"]
+    lr_model = models["logistic"]["model"]
     lr_importance = sorted(
         zip(RAW_FEATURES, lr_model.coef_[0].tolist(), strict=True), key=lambda pair: abs(pair[1]), reverse=True
     )[:15]
-    xgb_model, _ = models["xgboost"]
+    xgb_model = models["xgboost"]
     importance = xgb_model.feature_importances_.astype(float)
     total_gain = importance.sum()
     if total_gain > 0:
@@ -165,7 +272,31 @@ def run_experiment(data_path=None, rows=12000, trees=80, seed=42, output_dir=ROO
     feature_importance = sorted(
         zip(RAW_FEATURES, importance.tolist(), strict=True), key=lambda pair: pair[1], reverse=True
     )[:15]
+    scored = scored_transactions(test, test_score, review_threshold, block_threshold)
+    y, _, *cost_arrays = action_cost_arrays(test.Class, test_score, test.Amount, parameters)
+    layers = summarize_layers(y, scored["处置动作"].to_numpy(), cost_arrays)
+    run_config = {
+        "trees": trees,
+        "seed": seed,
+        "split_ratios": list(SPLIT_RATIOS),
+        "模型参数": {
+            "logistic": {
+                "scaler": {"class": "StandardScaler", **models["logistic"]["scaler"].get_params()},
+                "model": lr_model.get_params(),
+            },
+            "xgboost": {key: value for key, value in xgb_model.get_params().items() if value is not None and key != "missing"},
+        },
+        "版本": {
+            "Python": python_version(), "pandas": pd.__version__, "sklearn": sklearn.__version__,
+            "xgboost": xgboost.__version__,
+        },
+    }
+    robustness = bootstrap_intervals(test.Class, test_score, test.Amount, review_threshold, block_threshold, parameters, seed)
+    robustness["去重敏感性"] = deduplication_check(
+        train, validation, test, models, validation_scores, test_scores, trees, seed
+    )
     report = {
+        "实验配置": run_config,
         "数据来源": source,
         "总笔数": len(frame),
         "欺诈笔数": int(frame.Class.sum()),
@@ -185,6 +316,9 @@ def run_experiment(data_path=None, rows=12000, trees=80, seed=42, output_dir=ROO
         "测试指标": metrics,
         "策略": policy,
         "测试成本": test_cost,
+        "分层复盘": layers,
+        "稳健性检验": robustness,
+        "分布监控": score_psi(predict_scores(models[kind], train), test_score),
         "风险分布": histogram,
         "特征重要性": [{"特征": name, "重要性": value} for name, value in feature_importance],
         "LR系数": [{"特征": name, "系数": value, "绝对值": abs(value)} for name, value in lr_importance],
@@ -203,23 +337,34 @@ def run_experiment(data_path=None, rows=12000, trees=80, seed=42, output_dir=ROO
             "复核欺诈召回率": parameters.review_recall,
             "复核正常误判率": parameters.review_false_positive_rate,
         },
-        "决策成本": {
-            "欺诈损失倍数": parameters.fraud_loss_multiplier,
-            "误拦成本": parameters.false_block_cost,
-            "复核成本": parameters.review_cost,
-            "复核容量": parameters.review_capacity,
-        },
         "生成时间": datetime.now(timezone.utc).isoformat(),
     }
     if data_path:
-        report["数据SHA256"] = hashlib.sha256(Path(data_path).read_bytes()).hexdigest()
-    output = Path(output_dir)
+        digest = hashlib.sha256()
+        with Path(data_path).open("rb") as source_file:
+            for chunk in iter(lambda: source_file.read(1024 * 1024), b""):
+                digest.update(chunk)
+        report["数据SHA256"] = digest.hexdigest()
+    bundle = {
+        "bundle_version": BUNDLE_VERSION,
+        "model": models[kind],
+        "feature_columns": RAW_FEATURES.copy(),
+        "review_threshold": review_threshold,
+        "block_threshold": block_threshold,
+        "cost_parameters": asdict(parameters),
+        "metadata": {
+            **run_config, "选定模型": report["选定模型"], "生成时间": report["生成时间"], "数据来源": source,
+            "数据SHA256": report.get("数据SHA256"),
+        },
+    }
+    report_json = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
+    queue = make_alert_queue(scored)
     output.mkdir(parents=True, exist_ok=True)
-    (output / "latest.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
-    )
-    pd.DataFrame({"欺诈标签": test.Class.to_numpy(), "风险评分": test_score}).to_csv(
-        output / "test_scores.csv", index=False, encoding="utf-8-sig"
-    )
+    bundle_path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(bundle, bundle_path)
+    scored.to_csv(output / "test_scores.csv", index=False, encoding="utf-8-sig")
+    queue.to_csv(output / "alert_queue.csv", index=False, encoding="utf-8-sig")
     hourly.to_csv(output / "hour_profile.csv", index=False, encoding="utf-8-sig")
+    (output / "latest.json").write_text(report_json, encoding="utf-8")
+    LOGGER.info("实验完成，选定 %s，导出 %d 条工单，总耗时 %.2f 秒", kind, len(queue), perf_counter() - started)
     return report

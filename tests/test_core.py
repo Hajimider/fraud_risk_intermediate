@@ -209,7 +209,7 @@ def test_run_experiment_exports_native_importance_and_simplified_report(tmp_path
     } & report.keys()
     assert not {"Brier", "未校准Brier"} & report["测试指标"].keys()
     scores = pd.read_csv(tmp_path / "test_scores.csv")
-    assert scores.columns.tolist() == ["欺诈标签", "风险评分"]
+    assert scores.columns.tolist() == ["Time", "Amount", "欺诈标签", "风险评分", "处置动作"]
     assert len(scores) == sum(row["交易笔数"] for row in report["风险分布"]) == 180
     assert scores["风险评分"].between(0, 1).all()
     assert pd.read_csv(tmp_path / "hour_profile.csv")["交易笔数"].sum() == 840
@@ -222,7 +222,7 @@ def test_dashboard_all_pages_render_without_streamlit_exceptions():
 
     dashboard_path = Path(__file__).resolve().parents[1] / "dashboard.py"
     app = AppTest.from_file(dashboard_path, default_timeout=90).run()
-    pages = ("🔍 数据概览", "📊 模型评估", "⚡ 风险策略", "🔬 特征解释", "🤖 AI 分析")
+    pages = ("数据概览", "模型评估", "风险策略", "特征解释", "AI 分析")
     for page in pages:
         app.radio[0].set_value(page).run()
         assert not app.exception

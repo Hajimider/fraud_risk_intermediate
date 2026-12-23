@@ -1,5 +1,6 @@
 """按时间切分交易数据，比较模型并评估双阈值策略。"""
 
+import logging
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
@@ -16,10 +17,15 @@ from sklearn.metrics import (
 )
 
 ROOT = Path(__file__).resolve().parent
+DEFAULT_TREES = 160
+DEFAULT_SEED = 42
+SPLIT_RATIOS = (0.70, 0.15, 0.15)
+ACTIONS = ("放行", "复核", "拦截")
+LOGGER = logging.getLogger(__name__)
 RAW_FEATURES = ["Amount", *[f"V{i}" for i in range(1, 29)]]
 
 
-def make_demo_data(rows=12000, seed=42):
+def make_demo_data(rows=12000, seed=DEFAULT_SEED):
     x, y = make_classification(
         n_samples=rows,
         n_features=29,
@@ -41,12 +47,32 @@ def build_features(frame):
     return frame[RAW_FEATURES].copy()
 
 
+def validate_transactions(frame, require_labels=False):
+    required = ["Time", *RAW_FEATURES, *(["Class"] if require_labels else [])]
+    missing = set(required) - set(frame.columns)
+    if missing:
+        raise ValueError(f"数据缺少字段：{', '.join(sorted(missing))}")
+    if frame.empty:
+        raise ValueError("交易表不能为空")
+    numeric = frame[required].apply(pd.to_numeric, errors="coerce")
+    invalid = ~np.isfinite(numeric.to_numpy(dtype=float))
+    if invalid.any():
+        columns = numeric.columns[invalid.any(axis=0)]
+        raise ValueError(f"输入列必须为无缺失有限数值：{', '.join(columns)}")
+    if (numeric[["Time", "Amount"]] < 0).any().any():
+        raise ValueError("Time 和 Amount 必须为非负数")
+    if require_labels and not numeric.Class.isin([0, 1]).all():
+        raise ValueError("Class 只能为 0 或 1")
+    LOGGER.info("字段及数值校验通过，共 %d 笔交易，含标签=%s", len(numeric), require_labels)
+    return numeric
+
+
 def time_split(frame):
     """按唯一时间戳顺序切分，确保同一时刻不会跨数据集。"""
     ordered = frame.sort_values("Time", kind="stable").reset_index(drop=True)
     times = np.sort(ordered["Time"].unique())
-    first = max(1, int(len(times) * 0.7))
-    second = max(2, int(len(times) * 0.85))
+    first = max(1, int(len(times) * SPLIT_RATIOS[0]))
+    second = max(2, int(len(times) * round(sum(SPLIT_RATIOS[:2]), 2)))
     if len(times) < 4 or second >= len(times):
         raise ValueError("至少需要4个不同交易时间才能进行时间切分")
     first_time, second_time = times[first - 1], times[second - 1]
@@ -80,14 +106,14 @@ def action_cost_arrays(y_true, scores, amounts, parameters):
     y, score = np.asarray(y_true), np.asarray(scores, dtype=float)
     if y.ndim != 1 or score.ndim != 1 or len(y) != len(score) or not len(y):
         raise ValueError("标签和分数必须是等长非空一维数组")
-    if not np.isin(y, [0, 1]).all() or not np.isfinite(score).all():
-        raise ValueError("标签必须为0/1，分数必须为有限数值")
+    if not np.isin(y, [0, 1]).all() or not (np.isfinite(score) & (score >= 0) & (score <= 1)).all():
+        raise ValueError("标签必须为0/1，分数必须为 0 到 1 的有限数值")
     if amounts is None:
         loss = np.full(len(y), parameters.fraud_loss * parameters.fraud_loss_multiplier)
     else:
         amount = np.asarray(amounts, dtype=float)
-        if amount.shape != y.shape or not np.isfinite(amount).all():
-            raise ValueError("金额必须是等长有限数组")
+        if amount.shape != y.shape or not (np.isfinite(amount) & (amount >= 0)).all():
+            raise ValueError("金额必须是等长非负有限数组")
         loss = np.maximum(amount, parameters.min_fraud_loss) * parameters.fraud_loss_multiplier
     allow = np.where(y == 1, loss, 0.0)
     review = (
@@ -102,6 +128,39 @@ def action_cost_arrays(y_true, scores, amounts, parameters):
     return y.astype(int), score, allow, review, block
 
 
+def classify_actions(scores, review_threshold, block_threshold):
+    if not (np.isfinite(review_threshold) and np.isfinite(block_threshold) and 0 <= review_threshold <= block_threshold):
+        raise ValueError("阈值必须为有限非负数且复核阈值不能大于拦截阈值")
+    scores = np.asarray(scores, dtype=float)
+    return np.where(scores >= block_threshold, ACTIONS[2], np.where(scores >= review_threshold, ACTIONS[1], ACTIONS[0]))
+
+
+def apply_review_limit(actions, scores, capacity):
+    """在固定双阈值之外仅执行容量约束，按风险排序保留人工复核。"""
+    actions = np.asarray(actions).copy()
+    reviews = np.flatnonzero(actions == ACTIONS[1])
+    limit = int(np.floor(len(actions) * capacity))
+    if len(reviews) > limit:
+        order = np.argsort(-np.asarray(scores)[reviews], kind="stable")
+        actions[reviews[order[limit:]]] = ACTIONS[0]
+    return actions
+
+
+def summarize_layers(y, actions, cost_arrays):
+    allow = cost_arrays[0]
+    rows = []
+    for name, assigned_cost in zip(ACTIONS, cost_arrays, strict=True):
+        selected = actions == name
+        count, fraud = int(selected.sum()), int(y[selected].sum())
+        cost = float(assigned_cost[selected].sum())
+        rows.append({
+            "处置动作": name, "交易笔数": count, "实际欺诈数": fraud,
+            "命中率": fraud / count if count else None, "分层成本": cost,
+            "减损贡献": float(allow[selected].sum()) - cost,
+        })
+    return rows
+
+
 def cost_of_actions(
     y_true,
     scores,
@@ -109,18 +168,15 @@ def cost_of_actions(
     block_threshold,
     amounts=None,
     cost_params=None,
+    enforce_capacity=False,
     **overrides,
 ):
     """按动作估算成本；提供金额时漏放损失按金额加权。"""
     parameters = replace(cost_params or CostParameters(), **overrides)
     y, score, allow_cost, review_cost, block_cost = action_cost_arrays(y_true, scores, amounts, parameters)
-    if np.isnan(review_threshold) or np.isnan(block_threshold) or review_threshold > block_threshold:
-        raise ValueError("复核阈值不能大于拦截阈值")
-    action = np.where(
-        score >= block_threshold,
-        "拦截",
-        np.where(score >= review_threshold, "复核", "放行"),
-    )
+    action = classify_actions(score, review_threshold, block_threshold)
+    if enforce_capacity:
+        action = apply_review_limit(action, score, parameters.review_capacity)
     review = action == "复核"
     block = action == "拦截"
     # 复核会漏判欺诈，也会误判正常交易，不能按完美审核计算。
@@ -147,7 +203,6 @@ def cost_of_actions(
         "复核率": review_rate,
         "是否超出复核容量": review_rate > parameters.review_capacity,
         "模拟成本": float(cost),
-        "漏放损失金额": fraud_cost,
         "漏放欺诈损失": fraud_cost,
         "人工复核费用": review_count * parameters.review_cost,
         "预计误拦损失": false_blocks * parameters.false_block_cost,
@@ -167,7 +222,7 @@ def choose_policy(y_true, scores, review_capacity=None, amounts=None, cost_param
     allow_cost, review_cost, block_cost = allow_cost[order], review_cost[order], block_cost[order]
     thresholds = np.unique(
         np.r_[
-            np.quantile(score, np.r_[np.linspace(0, 0.96, 25), np.linspace(0.96, 1.0, 81)]),
+            np.quantile(score, np.r_[np.linspace(0, 0.96, 25), np.linspace(0.96, 0.99, 61), np.linspace(0.99, 1.0, 101)]),
             np.nextafter(score[-1], np.inf),
         ]
     )
@@ -220,8 +275,3 @@ def classification_metrics(y_true, scores, threshold=0.5):
         "真阳性": int(tp),
     }
 
-
-def run(data_path=None, rows=12000, trees=80, seed=42, output_dir=None):
-    from experiments import run_experiment
-
-    return run_experiment(data_path, rows, trees, seed, output_dir or ROOT / "reports")

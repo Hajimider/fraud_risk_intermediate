@@ -8,6 +8,8 @@ __pycache__/
 .coverage.*
 coverage.xml
 htmlcov/
+*.egg-info/
+build/
 
 .venv/
 venv/
@@ -32,6 +34,8 @@ data/**/*.7z
 !/reports/.gitkeep
 !/reports/latest.json
 !/reports/hour_profile.csv
+!/reports/alert_queue.csv
+/artifacts/
 
 logs/
 *.log
@@ -47,4 +51,3 @@ Thumbs.db
 .DS_Store
 
 /docs/superpowers/
-/reports/test_scores.csv

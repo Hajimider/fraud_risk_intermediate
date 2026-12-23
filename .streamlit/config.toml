@@ -1,15 +1,61 @@
 [theme]
-base = "light"
-primaryColor = "#2563EB"
-backgroundColor = "#F8FAFC"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#0F172A"
-borderColor = "#E2E8F0"
-dataframeHeaderBackgroundColor = "#F1F5F9"
-baseRadius = "10px"
-buttonRadius = "8px"
+base = "dark"
+primaryColor = "#38BDF8"
+backgroundColor = "#0B1120"
+secondaryBackgroundColor = "#111827"
+textColor = "#F1F5F9"
+linkColor = "#38BDF8"
+linkUnderline = false
+borderColor = "#1E293B"
+codeBackgroundColor = "#162033"
+codeTextColor = "#E2E8F0"
+dataframeBorderColor = "#23304A"
+dataframeHeaderBackgroundColor = "#162033"
+baseRadius = "6px"
+buttonRadius = "6px"
 showWidgetBorder = true
+showSidebarBorder = true
 font = "sans serif"
+baseFontSize = 14
+baseFontWeight = 400
+headingFontSizes = ["22px", "16px", "14px", "13px", "12px", "11px"]
+headingFontWeights = [600, 600, 600, 600, 500, 500]
+redColor = "#F43F5E"
+redBackgroundColor = "#3A1322"
+redTextColor = "#FDA4AF"
+orangeColor = "#F59E0B"
+orangeBackgroundColor = "#3B280D"
+orangeTextColor = "#FCD34D"
+greenColor = "#10B981"
+greenBackgroundColor = "#0B3329"
+greenTextColor = "#6EE7B7"
+blueColor = "#38BDF8"
+blueBackgroundColor = "#0F2B44"
+blueTextColor = "#7DD3FC"
+grayColor = "#64748B"
+grayBackgroundColor = "#162033"
+grayTextColor = "#CBD5E1"
+chartCategoricalColors = ["#38BDF8", "#F59E0B", "#F43F5E", "#10B981", "#818CF8", "#64748B", "#22D3EE"]
+chartSequentialColors = [
+    "#132035",
+    "#172A45",
+    "#1B365A",
+    "#1E426F",
+    "#1E4F82",
+    "#1A5D94",
+    "#1369A1",
+    "#0B77AD",
+    "#0888BD",
+    "#0284C7",
+]
+
+[theme.sidebar]
+backgroundColor = "#070C17"
+secondaryBackgroundColor = "#111A2C"
+codeBackgroundColor = "#111A2C"
+textColor = "#E2E8F0"
+borderColor = "#1A2538"
+primaryColor = "#38BDF8"
 
 [client]
 toolbarMode = "minimal"
