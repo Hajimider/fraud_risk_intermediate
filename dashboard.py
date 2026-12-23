@@ -35,7 +35,7 @@ GRID = "#1E293B"
 CYAN = "#38BDF8"
 LAVENDER = "#818CF8"
 SLATE = "#94A3B8"
-MUTED_BAR = "#64748B"
+TEAL = "#14B8A6"
 AMBER = "#F59E0B"
 CRIMSON = "#F43F5E"
 EMERALD = "#10B981"
@@ -1082,7 +1082,7 @@ def overview(report, hour_profile):
         bars = base.mark_bar(size=22, cornerRadiusEnd=3).encode(
             color=alt.Color(
                 "处置:N",
-                scale=alt.Scale(domain=["放行", "复核", "拦截"], range=[MUTED_BAR, AMBER, CRIMSON]),
+                scale=alt.Scale(domain=["放行", "复核", "拦截"], range=[TEAL, AMBER, CRIMSON]),
                 legend=alt.Legend(orient="top", direction="horizontal", title=None, offset=6),
             ),
             tooltip=["风险区间", "处置", alt.Tooltip("交易笔数:Q", format=","), alt.Tooltip("占比:Q", format=".3%")],
@@ -1443,7 +1443,7 @@ def models(report):
                         y=alt.Y("占比:Q", title="占比", axis=alt.Axis(format=".0%", tickCount=3)),
                         color=alt.Color(
                             "样本段:N",
-                            scale=alt.Scale(domain=[ref_key, "测试占比"], range=[MUTED_BAR, CYAN]),
+                            scale=alt.Scale(domain=[ref_key, "测试占比"], range=[LAVENDER, CYAN]),
                             legend=alt.Legend(orient="top", direction="horizontal", title=None),
                         ),
                         tooltip=[
