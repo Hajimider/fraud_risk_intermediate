@@ -29,6 +29,7 @@ from fraud_model import (
     SPLIT_RATIOS,
     CostParameters,
     action_cost_arrays,
+    apply_review_limit,
     build_features,
     choose_policy,
     classification_metrics,
@@ -44,6 +45,7 @@ from sql_analysis import analyze_transactions
 
 LOGGER = logging.getLogger(__name__)
 BOOTSTRAP_RESAMPLES = 500
+BLOCK_SECONDS = 600
 
 
 def _fit(train, kind, trees, seed):
@@ -73,65 +75,117 @@ def _fit(train, kind, trees, seed):
     return model
 
 
-def bootstrap_intervals(y, scores, amounts, review_threshold, block_threshold, parameters, seed=DEFAULT_SEED):
-    """对冻结模型和策略做分层行级 bootstrap，固定原测试段类别笔数。"""
+def bootstrap_intervals(
+    y, scores, amounts, review_threshold, block_threshold, parameters, seed=DEFAULT_SEED, *, times
+):
+    """以非空时间块为单位有放回抽样，保留块内交易和同秒相关性。"""
     y, scores, allow, review, block = action_cost_arrays(y, scores, amounts, parameters)
-    normal, fraud = np.flatnonzero(y == 0), np.flatnonzero(y == 1)
-    if not len(normal) or not len(fraud):
+    if np.unique(y).size != 2:
         raise ValueError("Bootstrap 需包含正常与欺诈样本")
-    actions = classify_actions(scores, review_threshold, block_threshold)
-    losses = np.select([actions == "复核", actions == "拦截"], [review, block], default=allow)
+    times = np.asarray(times, dtype=float)
+    if times.shape != y.shape or not (np.isfinite(times) & (times >= 0)).all():
+        raise ValueError("Bootstrap 时间必须为与标签等长的非负有限一维数组")
+    order = np.argsort(times, kind="stable")
+    boundaries = np.flatnonzero(np.diff(times[order] // BLOCK_SECONDS)) + 1
+    blocks = np.split(order, boundaries)
+    if len(blocks) < 2:
+        raise ValueError("Bootstrap 至少需要两个非空时间块")
     rng = np.random.default_rng(seed)
     ap, savings = [], []
-    for _ in range(BOOTSTRAP_RESAMPLES):
-        draw = np.concatenate((rng.choice(normal, len(normal)), rng.choice(fraud, len(fraud))))
-        ap.append(average_precision_score(y[draw], scores[draw]))
+    rejected = 0
+    while len(ap) < BOOTSTRAP_RESAMPLES:
+        draw = np.concatenate([blocks[i] for i in rng.integers(len(blocks), size=len(blocks))])
+        sampled_y, sampled_scores = y[draw], scores[draw]
+        if sampled_y.min() == sampled_y.max():
+            rejected += 1
+            if rejected >= 10 * BOOTSTRAP_RESAMPLES:
+                raise ValueError("Bootstrap 单类样本过多，无法估计区间")
+            continue
+        ap.append(average_precision_score(sampled_y, sampled_scores))
+        actions = classify_actions(sampled_scores, review_threshold, block_threshold)
+        actions = apply_review_limit(actions, sampled_scores, parameters.review_capacity)
         baseline = allow[draw].sum()
         if baseline:
-            savings.append(1.0 - losses[draw].sum() / baseline)
+            losses = np.select([actions == "复核", actions == "拦截"], [review[draw], block[draw]], default=allow[draw])
+            savings.append(1.0 - losses.sum() / baseline)
 
     def interval(values):
         return np.percentile(values, [2.5, 97.5]).tolist() if len(values) else [None, None]
 
     return {
-        "重采样次数": BOOTSTRAP_RESAMPLES,
+        "重采样次数": len(ap),
         "seed": seed,
-        "口径": "按实际标签分层重采样，固定测试类别笔数、模型和策略，使用百分位数区间",
+        "重采样方式": "非重叠时间块 Bootstrap",
+        "时间块秒数": BLOCK_SECONDS,
+        "非空块数": len(blocks),
+        "单类重抽次数": rejected,
+        "复核容量约束": True,
+        "复核容量": parameters.review_capacity,
+        "口径": "按 Time 从零起分块，等概率有放回抽取同数非空块，单类重抽。冻结模型和阈值，每轮按样本量限容，取百分位数区间。",
         "测试PR-AUC_95%CI": interval(ap),
         "策略成本降幅_95%CI": interval(savings),
     }
 
 
-def score_psi(train_scores, test_scores, bins=10):
-    """用训练分位区间比较训练、测试评分分布，保留零占比分箱。"""
-    train, test = np.asarray(train_scores, dtype=float), np.asarray(test_scores, dtype=float)
-    for sample in (train, test):
+def score_psi(reference_scores, test_scores, bins=10, *, reference_name="训练"):
+    """用基准段分位区间比较样本段评分分布，保留零占比分箱。"""
+    reference, test = np.asarray(reference_scores, dtype=float), np.asarray(test_scores, dtype=float)
+    for sample in (reference, test):
         if sample.ndim != 1 or not len(sample) or not (np.isfinite(sample) & (sample >= 0) & (sample <= 1)).all():
             raise ValueError("PSI 需要非空的 0 到 1 评分")
-    cutoffs = np.unique(np.quantile(train, np.linspace(0, 1, bins + 1)[1:-1]))
+    cutoffs = np.unique(np.quantile(reference, np.linspace(0, 1, bins + 1)[1:-1]))
     cutoffs = cutoffs[(cutoffs > 0) & (cutoffs < 1)]
     edges = np.r_[0.0, cutoffs, 1.0]
-    train_share = np.histogram(train, bins=edges)[0] / len(train)
+    reference_share = np.histogram(reference, bins=edges)[0] / len(reference)
     test_share = np.histogram(test, bins=edges)[0] / len(test)
     epsilon = 1e-6
-    expected, observed = np.maximum(train_share, epsilon), np.maximum(test_share, epsilon)
+    expected, observed = np.maximum(reference_share, epsilon), np.maximum(test_share, epsilon)
     expected, observed = expected / expected.sum(), observed / observed.sum()
     contributions = (observed - expected) * np.log(observed / expected)
     psi = float(contributions.sum())
     return {
         "评分PSI": psi,
         "状态": "稳定" if psi < 0.10 else "轻度漂移" if psi < 0.25 else "明显漂移",
-        "口径": "训练评分十分位分箱（合并重复分界），占比下限 1e-6 后归一化",
+        "口径": f"{reference_name}评分{bins}分位分箱（合并重复分界），占比下限 1e-6 后归一化",
         "分箱": [
-            {"分数下界": lo, "分数上界": hi, "训练占比": tr, "测试占比": te, "PSI贡献": contribution}
+            {"分数下界": lo, "分数上界": hi, f"{reference_name}占比": tr, "测试占比": te, "PSI贡献": contribution}
             for lo, hi, tr, te, contribution in zip(
-                edges[:-1], edges[1:], train_share, test_share, contributions, strict=True
+                edges[:-1], edges[1:], reference_share, test_share, contributions, strict=True
             )
         ],
     }
 
 
-def deduplication_check(train, validation, test, models, validation_scores, test_scores, trees, seed):
+def _segment_sensitivity(segment, scores, policy, parameters):
+    """冻结模型和阈值，每种口径独立从原始段取首笔，并按剩余笔数限容。"""
+    rows = []
+    review, block = policy["复核阈值"], policy["拦截阈值"]
+    for method, subset in (("原始", None), ("全字段去重", segment.columns), ("特征去重", RAW_FEATURES)):
+        keep = np.ones(len(segment), dtype=bool) if subset is None else ~segment.duplicated(subset).to_numpy()
+        part, values = segment.loc[keep], np.asarray(scores)[keep]
+        cost = cost_of_actions(
+            part.Class, values, review, block, amounts=part.Amount, cost_params=parameters, enforce_capacity=True
+        )
+        actions = apply_review_limit(classify_actions(values, review, block), values, parameters.review_capacity)
+        alerts = actions != "放行"
+        rows.append({
+            "口径": method,
+            "剔除笔数": len(segment) - len(part),
+            "笔数": len(part),
+            "欺诈笔数": int(part.Class.sum()),
+            "PR-AUC": float(average_precision_score(part.Class, values)) if part.Class.nunique() == 2 else None,
+            "模拟成本": cost["模拟成本"],
+            "复核笔数": cost["复核笔数"],
+            "拦截笔数": cost["拦截笔数"],
+            "工单笔数": int(alerts.sum()),
+            "误报工单笔数": int((alerts & (part.Class.to_numpy() == 0)).sum()),
+        })
+    return rows
+
+
+def deduplication_check(
+    train, validation, test, models, validation_scores, test_scores, trees, seed, *, selected, policy, parameters
+):
     deduplicated = train.drop_duplicates()
     comparison = []
     for kind, original in models.items():
@@ -153,6 +207,10 @@ def deduplication_check(train, validation, test, models, validation_scores, test
         "剔除训练重复行": len(train) - len(deduplicated),
         "口径": "只在训练段按全字段去重，重新拟合两类模型；验证、测试口径与模型选择保持冻结",
         "模型对照": comparison,
+        "评估段口径": "冻结选定模型和双阈值，段内按时间保留首笔。全字段含时间和标签，特征仅含 Amount 和 V1–V28。工单按去重后笔数限容。",
+        "评估段模型": selected,
+        "验证集": _segment_sensitivity(validation, validation_scores[selected], policy, parameters),
+        "测试集": _segment_sensitivity(test, test_scores[selected], policy, parameters),
     }
 
 
@@ -186,7 +244,7 @@ def cost_sensitivity(validation, validation_score, test, test_score, parameters)
             scenario = replace(parameters, fraud_loss_multiplier=multiplier, false_block_cost=false_block_cost)
             policy = choose_policy(validation.Class, validation_score, amounts=validation.Amount, cost_params=scenario)
             review, block = policy["复核阈值"], policy["拦截阈值"]
-            result = cost_of_actions(test.Class, test_score, review, block, amounts=test.Amount, cost_params=scenario)
+            result = cost_of_actions(test.Class, test_score, review, block, amounts=test.Amount, cost_params=scenario, enforce_capacity=True)
             rows.append(
                 {
                     "欺诈损失倍数": multiplier,
@@ -201,7 +259,7 @@ def cost_sensitivity(validation, validation_score, test, test_score, parameters)
 
 
 def analyze_errors(test, test_score, threshold, parameters):
-    alerts = test_score >= threshold
+    alerts = classify_actions(test_score, threshold, threshold) != "放行"
     missed = test.loc[(test.Class == 1) & ~alerts, ["Time", "Amount"]].copy()
     missed["风险评分"] = test_score[(test.Class == 1) & ~alerts]
     missed = missed.sort_values("Amount", ascending=False)
@@ -227,7 +285,7 @@ def run_experiment(
         location = ROOT if data_path and output.resolve() == ROOT / "reports" else output
         bundle_path = location / "artifacts" / "model_bundle.joblib"
     bundle_path = Path(bundle_path)
-    frame = pd.read_csv(data_path) if data_path else make_demo_data(rows, seed)
+    frame = pd.read_csv(data_path, encoding="utf-8-sig") if data_path else make_demo_data(rows, seed)
     frame = validate_transactions(frame, require_labels=True)
     source = "ULB creditcard.csv" if data_path else "合成演示数据"
     train, validation, test = time_split(frame)
@@ -254,7 +312,7 @@ def run_experiment(
     test_score = test_scores[kind]
     metrics = classification_metrics(test.Class, test_score, review_threshold)
     test_cost = cost_of_actions(
-        test.Class, test_score, review_threshold, block_threshold, amounts=test.Amount, cost_params=parameters
+        test.Class, test_score, review_threshold, block_threshold, amounts=test.Amount, cost_params=parameters, enforce_capacity=True
     )
     sensitivity = cost_sensitivity(validation, validation_score, test, test_score, parameters)
     errors, missed_cases = analyze_errors(test, test_score, review_threshold, parameters)
@@ -266,9 +324,9 @@ def run_experiment(
     )[:15]
     xgb_model = models["xgboost"]
     importance = xgb_model.feature_importances_.astype(float)
-    total_gain = importance.sum()
-    if total_gain > 0:
-        importance /= total_gain
+    gain_sum = importance.sum()
+    if gain_sum > 0:
+        importance /= gain_sum
     feature_importance = sorted(
         zip(RAW_FEATURES, importance.tolist(), strict=True), key=lambda pair: pair[1], reverse=True
     )[:15]
@@ -293,10 +351,15 @@ def run_experiment(
             "xgboost": xgboost.__version__,
         },
     }
-    robustness = bootstrap_intervals(test.Class, test_score, test.Amount, review_threshold, block_threshold, parameters, seed)
-    robustness["去重敏感性"] = deduplication_check(
-        train, validation, test, models, validation_scores, test_scores, trees, seed
+    robustness = bootstrap_intervals(
+        test.Class, test_score, test.Amount, review_threshold, block_threshold, parameters, seed, times=test.Time
     )
+    robustness["去重敏感性"] = deduplication_check(
+        train, validation, test, models, validation_scores, test_scores, trees, seed,
+        selected=kind, policy=policy, parameters=parameters,
+    )
+    train_psi = score_psi(predict_scores(models[kind], train), test_score)
+    validation_psi = score_psi(validation_score, test_score, reference_name="验证")
     report = {
         "实验配置": run_config,
         "数据来源": source,
@@ -320,11 +383,17 @@ def run_experiment(
         "测试成本": test_cost,
         "分层复盘": layers,
         "稳健性检验": robustness,
-        "分布监控": score_psi(predict_scores(models[kind], train), test_score),
+        "分布监控": {
+            **train_psi,  # 旧版看板固定使用训练占比，保留原字段的真实含义。
+            "主口径": "验证集对比测试集",
+            "验证集对比测试集": validation_psi,
+            "训练集对比测试集": train_psi,
+            "说明": "主口径比较两段样本外评分。顶层旧字段仅保留训练对照，含样本内拟合效应，不能单独归因于时序漂移。",
+        },
         "风险分布": histogram,
         "特征重要性": [{"特征": name, "重要性": value} for name, value in feature_importance],
         "LR系数": [{"特征": name, "系数": value, "绝对值": abs(value)} for name, value in lr_importance],
-        "重要性方法": "XGBoost 特征重要性",
+        "重要性方法": "XGBoost 平均分裂增益占比（importance_type=gain，按全部特征归一化）",
         "SQL数据概况": analysis,
         "小时概况": hourly.to_dict("records"),
         "大额漏放案例": missed_cases,

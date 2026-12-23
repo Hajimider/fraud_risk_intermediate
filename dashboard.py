@@ -376,6 +376,11 @@ div[data-testid="stVerticalBlockBorderWrapper"] {{
   border-color: rgba(245, 158, 11, 0.35);
   color: #FBBF24;
 }}
+.status-pill.danger {{
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.38);
+  color: #FB7185;
+}}
 .status-dot {{
   width: 6px;
   height: 6px;
@@ -823,12 +828,12 @@ def cost_sensitivity_frame(rows):
 
 
 @st.cache_data(show_spinner=False)
-def psi_chart_frame(bins):
+def psi_chart_frame(bins, ref_label="验证占比", ref_key="验证占比"):
     rows = []
     for idx, item in enumerate(bins, start=1):
         label = f"D{idx}"
         bounds = f"{item['分数下界']:.6f}–{item['分数上界']:.6f}"
-        rows.append({"分箱": label, "区间": bounds, "样本段": "训练占比", "占比": item["训练占比"], "PSI贡献": item["PSI贡献"]})
+        rows.append({"分箱": label, "区间": bounds, "样本段": ref_label, "占比": item[ref_key], "PSI贡献": item["PSI贡献"]})
         rows.append({"分箱": label, "区间": bounds, "样本段": "测试占比", "占比": item["测试占比"], "PSI贡献": item["PSI贡献"]})
     return pd.DataFrame(rows)
 
@@ -969,6 +974,46 @@ def layer_contribution_note(layers):
     return f"命中率 = 欺诈数 / 笔数；减损相对该层全放行。{desc('复核')}，{desc('拦截')}。"
 
 
+def psi_status_style(psi_val):
+    if psi_val < 0.10:
+        return "good", EMERALD
+    if psi_val < 0.25:
+        return "warn", AMBER
+    return "danger", CRIMSON
+
+
+def artifact_consistency_warnings(report, hour_profile, alert_queue, test_scores):
+    warnings = []
+    expected_hours = report.get("小时概况")
+    if hour_profile is not None and expected_hours is not None and len(hour_profile) != len(expected_hours):
+        warnings.append(
+            f"产物不一致：hour_profile.csv 共 {len(hour_profile):,} 行，与 latest.json（{len(expected_hours):,} 条）不匹配。"
+        )
+    test_cost = report.get("测试成本", {})
+    if alert_queue is not None and {"复核笔数", "拦截笔数"} <= test_cost.keys():
+        exp_review = int(test_cost["复核笔数"])
+        exp_block = int(test_cost["拦截笔数"])
+        exp_total = exp_review + exp_block
+        if len(alert_queue) != exp_total:
+            warnings.append(
+                f"产物不一致：alert_queue.csv 共 {len(alert_queue):,} 条工单，与 latest.json（{exp_total:,} 条）不匹配。"
+            )
+        elif "处置动作" in alert_queue.columns:
+            act_review = int((alert_queue["处置动作"] == "复核").sum())
+            act_block = int((alert_queue["处置动作"] == "拦截").sum())
+            if act_review != exp_review or act_block != exp_block:
+                warnings.append(
+                    f"产物不一致：alert_queue.csv 含复核 {act_review:,} / 拦截 {act_block:,}，"
+                    f"与 latest.json（复核 {exp_review:,} / 拦截 {exp_block:,}）不匹配。"
+                )
+    expected_test_rows = report.get("时间切分", {}).get("测试集")
+    if test_scores is not None and expected_test_rows is not None and len(test_scores) != int(expected_test_rows):
+        warnings.append(
+            f"产物不一致：test_scores.csv 共 {len(test_scores):,} 行，与 latest.json 测试集（{int(expected_test_rows):,} 笔）不匹配。"
+        )
+    return warnings
+
+
 def read_optional_csv(path):
     try:
         stat = path.stat()
@@ -1015,7 +1060,7 @@ def overview(report, hour_profile):
         ("测试集 PR-AUC", f"{metrics['平均精确率AP']:.4f}", "平均精确率 AP", ""),
         ("测试集 ROC-AUC", f"{metrics['ROC-AUC']:.4f}", "独立测试段", ""),
         ("测试集召回率", f"{metrics['召回率']:.2%}", f"精确率 {metrics['精确率']:.2%} · F1 {metrics['F1']:.4f}", ""),
-        ("测试集复核率", f"{cost['复核率']:.2%}", f"上限 {capacity:.0%} · 占用 {use_ratio:.1%}", ""),
+        ("测试集复核率", f"{cost['复核率']:.3%}", f"上限 {capacity:.0%} · 占用 {use_ratio:.1%}", ""),
     ]
     for col, item in zip(st.columns(5, gap="small"), values, strict=True):
         with col:
@@ -1155,7 +1200,7 @@ def overview(report, hour_profile):
             height=106,
         )
         amounts = sql_amount_bins_frame(sql["金额分箱"])
-        band_order = ["0–10", "10–50", "50–100", "100–500", "500+"]
+        band_order = ["0–10", "10–50", "50–100", "100–500", "500+", "缺失"]
         st.markdown(
             '<div class="card-sub" style="margin:2px 0 4px 0">金额区间笔数（各自独立横轴）</div>',
             unsafe_allow_html=True,
@@ -1270,7 +1315,14 @@ def models(report):
 
     with right, st.container(border=True):
         resamples = robustness.get("重采样次数", 500)
-        card_header("测试集指标", f"{resamples} 次分层 Bootstrap")
+        resample_method = robustness.get("重采样方式", "Bootstrap")
+        block_seconds = robustness.get("时间块秒数")
+        block_count = robustness.get("非空块数")
+        if block_seconds and block_count:
+            bootstrap_meta = f"{resamples} 次 {resample_method}（{block_seconds}s · {block_count} 块）"
+        else:
+            bootstrap_meta = f"{resamples} 次 {resample_method}"
+        card_header("测试集指标", bootstrap_meta)
         test_row = {
             "平均精确率AP": metrics["平均精确率AP"],
             "ROC-AUC": metrics["ROC-AUC"],
@@ -1290,13 +1342,18 @@ def models(report):
             height=72,
         )
         if ap_ci and cost_ci:
+            ci_detail = f"样本仅 {metrics['假阴性'] + metrics['真阳性']} 笔欺诈，区间偏宽"
+            if robustness.get("复核容量约束") and robustness.get("复核容量") is not None:
+                ci_detail += f"；每轮限容 {robustness['复核容量']:.0%}"
+            if robustness.get("单类重抽次数"):
+                ci_detail += f"；单类重抽 {robustness['单类重抽次数']} 次"
+            ci_detail += "。"
             st.markdown(
                 f'<div class="inline-ci">'
                 f"<span>PR-AUC 95% CI：<strong>[{ap_ci[0]:.4f}, {ap_ci[1]:.4f}]</strong></span>"
                 f"<span>成本降幅 95% CI：<strong>[{cost_ci[0]:.2%}, {cost_ci[1]:.2%}]</strong></span>"
                 f"</div>"
-                f'<div class="card-sub" style="margin-top:4px">'
-                f"样本仅 {metrics['假阴性'] + metrics['真阳性']} 笔欺诈，区间偏宽。</div>",
+                f'<div class="card-sub" style="margin-top:4px">{html.escape(ci_detail)}</div>',
                 unsafe_allow_html=True,
             )
 
@@ -1346,32 +1403,47 @@ def models(report):
         left, right = st.columns(2, gap="small")
         if monitor:
             with left, st.container(border=True):
-                psi_val = monitor["评分PSI"]
-                psi_status = monitor["状态"]
-                pill_cls = "good" if psi_val < 0.10 else "warn"
-                dot_color = EMERALD if psi_val < 0.10 else AMBER
+                oos_monitor = monitor.get("验证集对比测试集")
+                if oos_monitor:
+                    active_monitor = oos_monitor
+                    ref_key = "验证占比"
+                    title_text = "评分 PSI（验证 vs 测试）"
+                    axis_title = "验证评分十分位"
+                    sub_text = (
+                        f"样本外验证十分位分箱 · 参考线 0.10 / 0.25 · "
+                        f"训练对照 PSI {monitor['评分PSI']:.4f}（{monitor['状态']}）"
+                    )
+                else:
+                    active_monitor = monitor
+                    ref_key = "训练占比"
+                    title_text = "评分 PSI"
+                    axis_title = "训练评分十分位"
+                    sub_text = "训练十分位分箱 · 参考线 0.10 / 0.25"
+                psi_val = active_monitor["评分PSI"]
+                psi_status = active_monitor["状态"]
+                pill_cls, dot_color = psi_status_style(psi_val)
                 st.markdown(
                     f'<div class="card-head">'
-                    f'<span class="card-title">评分 PSI</span>'
+                    f'<span class="card-title">{html.escape(title_text)}</span>'
                     f'<span class="status-pill {pill_cls}">'
                     f'<span class="status-dot" style="background:{dot_color}"></span>'
                     f"PSI {psi_val:.4f} · {html.escape(psi_status)}</span></div>"
                     f'<div class="card-sub" style="margin-bottom:4px">'
-                    f"训练十分位分箱 · 参考线 0.10 / 0.25</div>",
+                    f"{html.escape(sub_text)}</div>",
                     unsafe_allow_html=True,
                 )
-                psi_df = psi_chart_frame(monitor["分箱"])
-                deciles = [f"D{i}" for i in range(1, len(monitor["分箱"]) + 1)]
+                psi_df = psi_chart_frame(active_monitor["分箱"], ref_label=ref_key, ref_key=ref_key)
+                deciles = [f"D{i}" for i in range(1, len(active_monitor["分箱"]) + 1)]
                 bars = (
                     alt.Chart(psi_df)
                     .mark_bar(size=10, cornerRadiusTopLeft=2, cornerRadiusTopRight=2)
                     .encode(
-                        x=alt.X("分箱:N", sort=deciles, title="训练评分十分位", axis=alt.Axis(labelAngle=0)),
-                        xOffset=alt.XOffset("样本段:N", sort=["训练占比", "测试占比"]),
+                        x=alt.X("分箱:N", sort=deciles, title=axis_title, axis=alt.Axis(labelAngle=0)),
+                        xOffset=alt.XOffset("样本段:N", sort=[ref_key, "测试占比"]),
                         y=alt.Y("占比:Q", title="占比", axis=alt.Axis(format=".0%", tickCount=3)),
                         color=alt.Color(
                             "样本段:N",
-                            scale=alt.Scale(domain=["训练占比", "测试占比"], range=[MUTED_BAR, CYAN]),
+                            scale=alt.Scale(domain=[ref_key, "测试占比"], range=[MUTED_BAR, CYAN]),
                             legend=alt.Legend(orient="top", direction="horizontal", title=None),
                         ),
                         tooltip=[
@@ -1386,15 +1458,20 @@ def models(report):
                 chart(bars, 165)
                 with st.expander("查看 PSI 十分位分箱明细"):
                     render_table(
-                        monitor["分箱"],
+                        active_monitor["分箱"],
                         column_config={
                             "分数下界": st.column_config.NumberColumn("分数下界", format="%.6f"),
                             "分数上界": st.column_config.NumberColumn("分数上界", format="%.6f"),
-                            "训练占比": st.column_config.NumberColumn("训练占比", format="percent"),
+                            ref_key: st.column_config.NumberColumn(ref_key, format="percent"),
                             "测试占比": st.column_config.NumberColumn("测试占比", format="percent"),
                             "PSI贡献": st.column_config.NumberColumn("PSI 贡献", format="%.5f"),
                         },
                     )
+                    if oos_monitor:
+                        st.caption(
+                            f"对照口径（训练集 vs 测试集样本内基准）：PSI {monitor['评分PSI']:.4f}（{monitor['状态']}）。"
+                            "训练拟合效应可能抬高该数值，不宜直接解读为时序漂移。"
+                        )
         if dedup:
             with right, st.container(border=True):
                 card_header(
@@ -1437,7 +1514,7 @@ def models(report):
                 if cmp_rows:
                     cmp_chart = (
                         alt.Chart(pd.DataFrame(cmp_rows))
-                        .mark_bar(size=10, cornerRadiusEnd=2)
+                        .mark_bar(size=11, cornerRadiusEnd=2)
                         .encode(
                             y=alt.Y("模型:N", sort=["逻辑回归", "XGBoost"], title=None),
                             yOffset=alt.YOffset("版本:N", sort=["原始训练", "去重训练"]),
@@ -1455,13 +1532,35 @@ def models(report):
                             tooltip=["模型", "版本", alt.Tooltip("测试PR-AUC:Q", format=".4f")],
                         )
                     )
-                    chart(cmp_chart, 108)
+                    chart(cmp_chart, 148)
                 st.markdown(
                     f'<div class="card-sub" style="margin-top:2px">'
                     f"{html.escape(dedup_summary_note(dedup['模型对照']))}"
                     f"</div>",
                     unsafe_allow_html=True,
                 )
+                seg_rows = [
+                    {"数据段": seg_label, **item}
+                    for seg_label in ("验证集", "测试集")
+                    for item in dedup.get(seg_label, [])
+                ]
+                if seg_rows:
+                    with st.expander("查看验证 / 测试段去重敏感性"):
+                        render_table(
+                            seg_rows,
+                            column_config={
+                                "数据段": st.column_config.TextColumn("数据段", width="small"),
+                                "口径": st.column_config.TextColumn("口径", width="small"),
+                                "剔除笔数": st.column_config.NumberColumn("剔除", format="%,d"),
+                                "PR-AUC": st.column_config.NumberColumn("PR-AUC", format="%.4f"),
+                                "模拟成本": st.column_config.NumberColumn("模拟成本", format="%,.2f"),
+                                "工单笔数": st.column_config.NumberColumn("工单", format="%,d"),
+                                "误报工单笔数": st.column_config.NumberColumn("误报工单", format="%,d"),
+                            },
+                            height=210,
+                        )
+                        if dedup.get("评估段口径"):
+                            st.caption(dedup["评估段口径"])
 
 
 def policy_what_if(thresholds, assumptions):
@@ -1775,7 +1874,7 @@ def policy(report):
                 render_table(
                     cmp_rows,
                     column_config={
-                        "复核率": st.column_config.NumberColumn("复核率", format="%.2f%%"),
+                        "复核率": st.column_config.NumberColumn("复核率", format="%.3f%%"),
                         "模拟成本": st.column_config.NumberColumn("模拟成本", format="%,.2f"),
                     },
                     height=106,
@@ -1818,7 +1917,7 @@ def feature_view(rows, signed=False):
         bars = base.mark_bar(size=18, cornerRadiusEnd=3, color=CYAN).encode(
             x=alt.X(
                 "重要性:Q",
-                title="特征重要性（分裂增益占比）",
+                title="特征重要性（平均分裂增益占比）",
                 scale=alt.Scale(domain=[0, extent]),
                 axis=alt.Axis(gridDash=[2, 3], gridColor=GRID),
             ),
@@ -1834,7 +1933,7 @@ def feature_view(rows, signed=False):
 def features(report):
     page_header(
         "特征解释",
-        "逻辑回归系数与 XGBoost 分裂增益 Top-10",
+        "逻辑回归系数与 XGBoost 平均分裂增益占比 Top-10",
         tag=f"选定模型：{model_name(report['选定模型'])}",
     )
     selected_xgboost = report["选定模型"] == "XGBoost"
@@ -1845,7 +1944,7 @@ def features(report):
         card_header(f"{left_role} · 逻辑回归系数", "标准化系数方向")
         feature_view(report["LR系数"], True)
     with right, st.container(border=True):
-        card_header(f"{right_role} · XGBoost 重要性", "分裂增益占比")
+        card_header(f"{right_role} · XGBoost 重要性", "平均分裂增益占比")
         feature_view(report["特征重要性"], False)
     with st.expander("Top-10 数值明细", expanded=False):
         left, right = st.columns(2, gap="small")
@@ -1860,7 +1959,7 @@ def features(report):
         with right:
             render_table(
                 feature_detail_frame(report["特征重要性"]),
-                column_config={"重要性": st.column_config.NumberColumn("分裂增益占比", format="%.4f")},
+                column_config={"重要性": st.column_config.NumberColumn("平均分裂增益占比", format="%.4f")},
             )
     st.markdown(
         '<div class="note-strip">'
@@ -2009,6 +2108,9 @@ if not REPORT.is_file():
 report_stat = REPORT.stat()
 report = load_report(str(REPORT), report_stat.st_mtime_ns, report_stat.st_size)
 hour_profile = read_optional_csv(REPORT_DIR / "hour_profile.csv")
+alert_queue = read_optional_csv(REPORT_DIR / "alert_queue.csv")
+test_scores = read_optional_csv(REPORT_DIR / "test_scores.csv")
+consistency_warnings = artifact_consistency_warnings(report, hour_profile, alert_queue, test_scores)
 if hour_profile is None:
     hour_profile = pd.DataFrame(report.get("小时概况", []))
 
@@ -2040,6 +2142,9 @@ with st.sidebar:
         "</div>",
         unsafe_allow_html=True,
     )
+
+for warning_text in consistency_warnings:
+    st.warning(warning_text)
 
 routes = {PAGES[1]: models, PAGES[2]: policy, PAGES[3]: features}
 if page == PAGES[0]:

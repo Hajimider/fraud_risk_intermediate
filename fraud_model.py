@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent
 DEFAULT_TREES = 160
 DEFAULT_SEED = 42
 SPLIT_RATIOS = (0.70, 0.15, 0.15)
+COST_TOL = 1e-9
 ACTIONS = ("放行", "复核", "拦截")
 LOGGER = logging.getLogger(__name__)
 RAW_FEATURES = ["Amount", *[f"V{i}" for i in range(1, 29)]]
@@ -129,10 +130,13 @@ def action_cost_arrays(y_true, scores, amounts, parameters):
 
 
 def classify_actions(scores, review_threshold, block_threshold):
-    if not (np.isfinite(review_threshold) and np.isfinite(block_threshold) and 0 <= review_threshold <= block_threshold):
-        raise ValueError("阈值必须为有限非负数且复核阈值不能大于拦截阈值")
+    """普通阈值含等号，1 表示关闭该动作，满分也不触发。"""
+    if not 0 <= review_threshold <= block_threshold <= 1:
+        raise ValueError("阈值必须满足 0 ≤ 复核阈值 ≤ 拦截阈值 ≤ 1")
     scores = np.asarray(scores, dtype=float)
-    return np.where(scores >= block_threshold, ACTIONS[2], np.where(scores >= review_threshold, ACTIONS[1], ACTIONS[0]))
+    block = (block_threshold < 1) & (scores >= block_threshold)
+    review = (review_threshold < 1) & (scores >= review_threshold)
+    return np.select([block, review], [ACTIONS[2], ACTIONS[1]], default=ACTIONS[0])
 
 
 def apply_review_limit(actions, scores, capacity):
@@ -225,10 +229,13 @@ def choose_policy(y_true, scores, review_capacity=None, amounts=None, cost_param
     thresholds = np.unique(
         np.r_[
             np.quantile(score, np.r_[np.linspace(0, 0.96, 25), np.linspace(0.96, 0.99, 61), np.linspace(0.99, 1.0, 101)]),
-            np.nextafter(score[-1], np.inf),
+            # 满分也可以单独进入动作区间，1 留给关闭动作。
+            np.nextafter(1.0, 0.0) if score[-1] == 1.0 else 1.0,
+            1.0,
         ]
     )
     starts = np.searchsorted(score, thresholds, side="left")
+    starts[-1] = len(score)  # 阈值 1 与 classify_actions 的关闭语义一致。
     review_prefix = np.r_[0.0, np.cumsum(review_cost - allow_cost)]
     block_prefix = np.r_[0.0, np.cumsum(block_cost - allow_cost)]
     max_reviews = int(np.floor(len(y) * parameters.review_capacity))
@@ -248,7 +255,11 @@ def choose_policy(y_true, scores, review_capacity=None, amounts=None, cost_param
                 - block_prefix[block_start]
             )
             candidate = (float(total_cost), review_count, float(thresholds[low_index]), float(thresholds[high_index]))
-            if best is None or candidate[:2] < best[:2]:
+            if (
+                best is None
+                or total_cost < best[0] - COST_TOL
+                or (abs(total_cost - best[0]) <= COST_TOL and review_count < best[1])
+            ):
                 best = candidate
     if best is None:
         raise ValueError("没有满足复核容量上限的策略")
@@ -262,7 +273,7 @@ def choose_policy(y_true, scores, review_capacity=None, amounts=None, cost_param
 
 def classification_metrics(y_true, scores, threshold=0.5):
     y = np.asarray(y_true, dtype=int)
-    pred = np.asarray(scores) >= threshold
+    pred = classify_actions(scores, threshold, threshold) != "放行"
     tn, fp, fn, tp = confusion_matrix(y, pred, labels=[0, 1]).ravel()
     both_classes = len(np.unique(y)) == 2
     return {

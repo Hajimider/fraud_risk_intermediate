@@ -4,10 +4,21 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
+from xgboost import XGBClassifier
 
 from ai_assistant import AIConfig, answer_question, load_ai_config, load_report, normalize_answer
-from experiments import risk_score_histogram, run_experiment
-from fraud_model import RAW_FEATURES, CostParameters, choose_policy, cost_of_actions, make_demo_data, time_split
+from experiments import analyze_errors, risk_score_histogram, run_experiment, score_psi
+from fraud_model import (
+    RAW_FEATURES,
+    CostParameters,
+    choose_policy,
+    classification_metrics,
+    classify_actions,
+    cost_of_actions,
+    make_demo_data,
+    time_split,
+)
+from scoring import load_bundle, predict_scores
 from sql_analysis import analyze_transactions
 
 
@@ -186,6 +197,16 @@ def test_run_experiment_exports_native_importance_and_simplified_report(tmp_path
             fraud_index = frame.index.intersection(segment.index)[0]
             frame.loc[fraud_index, "Class"] = 1
     monkeypatch.setattr("experiments.make_demo_data", lambda _rows, _seed: frame.copy())
+    # 独立读取每个特征的平均增益，防止误用累计增益或只在前 15 名内归一化。
+    mean_gain = {}
+    fit = XGBClassifier.fit
+
+    def capture_gain(self, *args, **kwargs):
+        fitted = fit(self, *args, **kwargs)
+        mean_gain.update(fitted.get_booster().get_score(importance_type="gain"))
+        return fitted
+
+    monkeypatch.setattr(XGBClassifier, "fit", capture_gain)
     report = run_experiment(data_path=None, rows=1200, trees=10, output_dir=tmp_path)
     assert report == json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))
     assert report["时间切分"] == {"训练集": 840, "验证集": 180, "测试集": 180}
@@ -196,11 +217,26 @@ def test_run_experiment_exports_native_importance_and_simplified_report(tmp_path
         assert 0.0 <= row["验证ROC-AUC"] <= 1.0
     assert report["策略"]["复核率"] <= CostParameters().review_capacity
     assert len(report["成本敏感性分析"]) == 9
-    assert report["重要性方法"] == "XGBoost 特征重要性"
+    assert report["重要性方法"] == "XGBoost 平均分裂增益占比（importance_type=gain，按全部特征归一化）"
+    assert report["实验配置"]["模型参数"]["xgboost"]["importance_type"] == "gain"
+    winner = load_bundle(tmp_path / "artifacts" / "model_bundle.joblib")["model"]
+    test_scores = predict_scores(winner, test)
+    monitor = report["分布监控"]
+    assert monitor["主口径"] == "验证集对比测试集"
+    assert monitor["验证集对比测试集"] == score_psi(predict_scores(winner, validation), test_scores, reference_name="验证")
+    assert monitor["训练集对比测试集"] == score_psi(predict_scores(winner, train), test_scores)
+    assert monitor["分箱"] == monitor["训练集对比测试集"]["分箱"]
+    for key, part, expected in (("验证集", validation, report["策略"]), ("测试集", test, report["测试成本"])):
+        original = report["稳健性检验"]["去重敏感性"][key][0]
+        assert original["笔数"] == len(part)
+        assert original["模拟成本"] == pytest.approx(expected["模拟成本"])
+        assert original["工单笔数"] == expected["复核笔数"] + expected["拦截笔数"]
     rows = report["特征重要性"]
     assert len(rows) == len({row["特征"] for row in rows}) == 15
     assert {row["特征"] for row in rows} <= set(RAW_FEATURES)
     gains = [row["重要性"] for row in rows]
+    for row in rows:
+        assert row["重要性"] == pytest.approx(mean_gain.get(row["特征"], 0) / sum(mean_gain.values()), rel=1e-6)
     assert gains == sorted(gains, reverse=True)
     assert 0 <= gains[-1] < gains[0] < 1
     assert 0 < sum(gains) <= 1.0 + 1e-10
@@ -241,3 +277,46 @@ def test_ai_preset_selects_question_without_running_analysis():
     preset.click().run()
     assert "ai_result" not in app.session_state
     assert app.session_state["ai_question"] == preset.label
+
+@pytest.mark.parametrize(
+    ("labels", "scores", "expected"),
+    [
+        ([0, 0], [0, 1], ["放行", "放行"]),
+        ([1, 1], [1, 1], ["拦截", "拦截"]),
+        ([1, 1], [0, 1], ["拦截", "拦截"]),
+        ([0, 1], [0.98, 1], ["放行", "拦截"]),
+    ],
+)
+def test_policy_closed_probability_range(labels, scores, expected):
+    policy = choose_policy(labels, scores)
+    low, high = policy["复核阈值"], policy["拦截阈值"]
+    assert 0 <= low <= high <= 1
+    assert classify_actions(scores, low, high).tolist() == expected
+    assert policy["模拟成本"] == 0
+    assert policy["放行笔数"] == expected.count("放行")
+    assert policy["拦截笔数"] == expected.count("拦截")
+
+
+def test_disabled_threshold_matches_metrics_and_errors():
+    assert classify_actions([0.3, 0.9, 1], 0.3, 0.9).tolist() == ["复核", "拦截", "拦截"]
+    assert classify_actions([0.3, 1], 0.3, 1).tolist() == ["复核", "复核"]
+    with pytest.raises(ValueError, match="阈值"):
+        classify_actions([1], 0, np.nextafter(1.0, np.inf))
+    segment = pd.DataFrame({"Amount": [5, 10], "Class": [0, 1], "Time": [1, 2]})
+    scores = np.ones(2)
+    result = classification_metrics(segment.Class, scores, 1)
+    assert (result["真阴性"], result["假阴性"], result["真阳性"], result["假阳性"]) == (1, 1, 0, 0)
+    errors, missed = analyze_errors(segment, scores, 1, CostParameters())
+    assert errors["漏判"]["直接漏放损失"] == 10
+    assert errors["误报"]["笔数"] == 0
+    assert missed == [{"Time": 2, "Amount": 10, "风险评分": 1.0}]
+
+
+@pytest.mark.parametrize(("discount", "expected_reviews"), [(1e-12, 0), (1e-7, 2)])
+def test_policy_prefers_fewer_reviews_only_within_cost_tolerance(discount, expected_reviews):
+    # 同分两笔只能一起决策。全放行成本 5，全拦截 6，全复核 5 - discount。
+    result = choose_policy(
+        [0, 1], [0.75, 0.75], amounts=[10, 5], review_capacity=1, review_cost=2.22 - discount / 2
+    )
+    assert result["复核笔数"] == expected_reviews
+    assert result["模拟成本"] == pytest.approx(5 - (discount if expected_reviews else 0), abs=1e-14)

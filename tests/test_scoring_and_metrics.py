@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -14,7 +15,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from streamlit.testing.v1 import AppTest
 
-from experiments import bootstrap_intervals, deduplication_check, score_psi
+from experiments import _segment_sensitivity, bootstrap_intervals, deduplication_check, score_psi
 from fraud_model import (
     RAW_FEATURES,
     ROOT,
@@ -193,7 +194,8 @@ def test_run_py_score_cli_end_to_end(tmp_path):
             str(output_csv),
         ],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         check=True,
     )
     assert proc.returncode == 0
@@ -216,7 +218,8 @@ def test_run_py_score_cli_end_to_end(tmp_path):
             str(input_csv),
         ],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         check=False,
     )
     assert bad.returncode == 2
@@ -235,7 +238,7 @@ def test_bootstrap_intervals_ordering_and_bounds():
     amounts = rng.uniform(10.0, 200.0, len(y))
     params = CostParameters()
     point_ap = float(average_precision_score(y, scores))
-    res = bootstrap_intervals(y, scores, amounts, 0.5, 0.8, params, seed=42)
+    res = bootstrap_intervals(y, scores, amounts, 0.5, 0.8, params, seed=42, times=np.arange(len(y)) * 60)
     assert res["重采样次数"] == 500
     ap_lo, ap_hi = res["测试PR-AUC_95%CI"]
     sav_lo, sav_hi = res["策略成本降幅_95%CI"]
@@ -246,7 +249,7 @@ def test_bootstrap_intervals_ordering_and_bounds():
     assert sav_lo > 0.0
 
     with pytest.raises(ValueError, match="正常与欺诈"):
-        bootstrap_intervals(np.zeros(10), np.linspace(0, 1, 10), np.ones(10), 0.5, 0.8, params)
+        bootstrap_intervals(np.zeros(10), np.linspace(0, 1, 10), np.ones(10), 0.5, 0.8, params, times=np.arange(10))
 
 
 def test_score_psi_stable_vs_shifted():
@@ -289,7 +292,10 @@ def test_deduplication_check_drops_duplicates_and_returns_expected_structure():
     val_scores = {"logistic": models["logistic"].predict_proba(val[RAW_FEATURES])[:, 1]}
     test_scores = {"logistic": models["logistic"].predict_proba(test[RAW_FEATURES])[:, 1]}
 
-    res = deduplication_check(train, val, test, models, val_scores, test_scores, trees=10, seed=42)
+    res = deduplication_check(
+        train, val, test, models, val_scores, test_scores, trees=10, seed=42, selected="logistic",
+        policy={"复核阈值": 0.2, "拦截阈值": 0.8}, parameters=CostParameters(),
+    )
     assert res["剔除训练重复行"] == 10
     assert len(res["模型对照"]) == 1
     row = res["模型对照"][0]
@@ -487,3 +493,147 @@ def test_dashboard_ai_offline_fallback_displays_warning():
     assert not app.exception
     assert any("离线降级" in el.value for el in app.markdown)
     assert any("在线服务请求失败" in el.value for el in app.warning)
+
+def test_score_psi_validation_quantiles_have_known_contributions():
+    res = score_psi([0.1, 0.3, 0.7, 0.9], [0, 0.2, 0.4, 1], bins=2, reference_name="验证")
+    low, high = res["分箱"]
+    assert low["分数上界"] == high["分数下界"] == 0.5
+    assert [row["验证占比"] for row in res["分箱"]] == [0.5, 0.5]
+    assert [row["测试占比"] for row in res["分箱"]] == [0.75, 0.25]
+    assert low["PSI贡献"] == pytest.approx(0.25 * np.log(1.5))
+    assert res["评分PSI"] == pytest.approx(0.25 * np.log(3))
+
+
+def test_bootstrap_whole_unequal_time_blocks_and_resampled_capacity():
+    # 乱序的两个时间块，第一块 2 笔，第二块 3 笔。重复抽中第一块时 4 笔仅可复核 1 笔。
+    args = ([1, 0, 0, 1, 0], [0.7, 0.6, 0.1, 0.1, 0.6], [100] * 5, 0.5, 0.9)
+    times = [599, 600, 0, 600, 1199]
+    limited = bootstrap_intervals(*args, CostParameters(review_capacity=0.25), times=times)
+    assert limited["重采样方式"] == "非重叠时间块 Bootstrap"
+    assert (limited["非空块数"], limited["时间块秒数"], limited["单类重抽次数"]) == (2, 600, 0)
+    assert limited["复核容量约束"] is True
+    assert limited["复核容量"] == 0.25
+    assert limited["测试PR-AUC_95%CI"] == pytest.approx([1 / 3, 1])
+    assert limited["策略成本降幅_95%CI"] == pytest.approx([1 - 201.56 / 200, 1 - 111.5 / 200])
+    none = bootstrap_intervals(*args, CostParameters(review_capacity=0), times=times)
+    assert none["策略成本降幅_95%CI"] == [0, 0]
+
+
+def test_bootstrap_single_class_draws_and_zero_baseline(monkeypatch):
+    monkeypatch.setattr("experiments.BOOTSTRAP_RESAMPLES", 10)
+    args = ([1, 0], [0.7, 0.6], [0, 0], 0.5, 0.9, CostParameters(min_fraud_loss=0))
+    result = bootstrap_intervals(*args, times=[599, 600])
+    assert result["测试PR-AUC_95%CI"] == [1, 1]
+    assert result["策略成本降幅_95%CI"] == [None, None]
+    # seed=42 的前 15 轮中，第 5–8、13 轮重复抽中同一块。
+    assert result["单类重抽次数"] == 5
+    with pytest.raises(ValueError, match="两个非空时间块"):
+        bootstrap_intervals(*args, times=[0, 599])
+    for invalid in ([0], [1, -1], [0, np.nan]):
+        with pytest.raises(ValueError, match="时间"):
+            bootstrap_intervals(*args, times=invalid)
+
+
+def test_segment_dedup_cost_and_false_alerts_are_computed_after_capacity():
+    data = pd.DataFrame(0.0, index=range(5), columns=RAW_FEATURES)
+    data["Time"] = [5, 5, 6, 7, 8]
+    data["Class"] = [0, 0, 0, 1, 0]
+    data["Amount"] = [30, 30, 30, 100, 20]
+    policy = {"复核阈值": 0.5, "拦截阈值": 0.9}
+    rows = _segment_sensitivity(data, [0.95, 0.95, 0.95, 0.8, 0.6], policy, CostParameters(review_capacity=0.25))
+    assert [row["口径"] for row in rows] == ["原始", "全字段去重", "特征去重"]
+    assert [row["剔除笔数"] for row in rows] == [0, 1, 2]
+    assert [row["PR-AUC"] for row in rows] == pytest.approx([1 / 4, 1 / 3, 1 / 2])
+    assert [row["复核笔数"] for row in rows] == [1, 1, 0]
+    assert [row["工单笔数"] for row in rows] == [4, 3, 1]
+    assert [row["误报工单笔数"] for row in rows] == [3, 2, 1]
+    assert [row["模拟成本"] for row in rows] == pytest.approx([29.5, 23.5, 106])
+    # 同特征、不同标签时保留首笔，不能借助真实标签挑选样本。
+    data["Amount"] = 30
+    rows = _segment_sensitivity(data, [0.95] * 5, policy, CostParameters())
+    assert rows[-1]["PR-AUC"] is None
+    assert rows[-1]["欺诈笔数"] == 0
+    assert rows[-1]["误报工单笔数"] == 1
+
+
+# ---------------------------------------------------------------------------
+# dashboard.py: P1 & P2 regression tests via AppTest
+# ---------------------------------------------------------------------------
+
+
+def test_dashboard_psi_three_tier_styles_and_oos_primary(monkeypatch):
+    for psi_val, status, expected_cls, expected_dot in (
+        (0.0076, "稳定", "status-pill good", "#10B981"),
+        (0.1500, "轻度漂移", "status-pill warn", "#F59E0B"),
+        (0.3200, "明显漂移", "status-pill danger", "#F43F5E"),
+    ):
+        report = _base_report_copy()
+        report["分布监控"]["验证集对比测试集"]["评分PSI"] = psi_val
+        report["分布监控"]["验证集对比测试集"]["状态"] = status
+        app = _run_dashboard_with_report(monkeypatch, report)
+        app.radio[0].set_value("模型评估").run()
+        assert not app.exception
+        md = "\n".join(el.value for el in app.markdown)
+        assert "评分 PSI（验证 vs 测试）" in md
+        assert expected_cls in md
+        assert expected_dot in md
+        assert "训练对照 PSI 0.0950" in md
+
+
+def test_dashboard_artifact_consistency_warnings(monkeypatch):
+    real_read_csv = pd.read_csv
+
+    def fake_read_csv(path, *args, **kwargs):
+        name = Path(str(path)).name
+        if name == "hour_profile.csv":
+            return pd.DataFrame({"相对小时": [0], "交易笔数": [1], "欺诈笔数": [0], "欺诈率": [0.0], "平均金额": [10.0]})
+        if name == "alert_queue.csv":
+            return pd.DataFrame({"优先级序号": [1], "Time": [1], "Amount": [10.0], "风险评分": [0.9], "处置动作": ["拦截"]})
+        if name == "test_scores.csv":
+            return pd.DataFrame({"Time": [1], "Amount": [10.0], "欺诈标签": [0], "风险评分": [0.1]})
+        return real_read_csv(path, *args, **kwargs)
+
+    st.cache_data.clear()
+    monkeypatch.setattr(pd, "read_csv", fake_read_csv)
+    app = AppTest.from_file(DASHBOARD_PATH, default_timeout=90).run()
+    assert not app.exception
+    warn_text = "\n".join(el.value for el in app.warning)
+    assert "hour_profile.csv" in warn_text
+    assert "alert_queue.csv" in warn_text
+    assert "test_scores.csv" in warn_text
+
+
+def test_dashboard_amount_bins_include_missing_band_and_review_rate_precision(monkeypatch):
+    report = _base_report_copy()
+    report["SQL数据概况"]["金额分箱"].append(
+        {"金额区间": "缺失", "欺诈标签": 0, "交易笔数": 3, "平均金额": None}
+    )
+    app = _run_dashboard_with_report(monkeypatch, report)
+    assert not app.exception
+    overview_md = "\n".join(el.value for el in app.markdown)
+    assert "0.244%" in overview_md
+
+    app.radio[0].set_value("风险策略").run()
+    assert not app.exception
+    policy_md = "\n".join(el.value for el in app.markdown)
+    assert "0.244%" in policy_md
+
+
+def test_dashboard_models_shows_block_bootstrap_dedup_and_avg_gain(monkeypatch):
+    report = _base_report_copy()
+    app = _run_dashboard_with_report(monkeypatch, report)
+    app.radio[0].set_value("模型评估").run()
+    assert not app.exception
+    models_md = "\n".join(el.value for el in app.markdown)
+    assert "非重叠时间块 Bootstrap" in models_md
+    assert "600s · 37 块" in models_md
+    assert "[0.6304, 0.8831]" in models_md
+    assert "[41.35%, 79.69%]" in models_md
+    assert "每轮限容 2%" in models_md
+    assert any(df.value.columns.tolist()[:2] == ["数据段", "口径"] for df in app.dataframe)
+
+    app.radio[0].set_value("特征解释").run()
+    assert not app.exception
+    feat_md = "\n".join(el.value for el in app.markdown)
+    assert "平均分裂增益占比" in feat_md
+
