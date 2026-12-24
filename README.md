@@ -22,6 +22,10 @@ ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时�
 
 本项目基于 ULB 公开信用卡数据（284,807 笔交易，492 笔欺诈，跨度约 48 小时），将按时间切分建模、双阈值策略寻优与工单导出整合在同一套离线实验流程中：按唯一时间戳划分训练、验证与测试三段，对比类别加权逻辑回归与 XGBoost，在 2% 人工复核上限内搜索「放行 / 复核 / 拦截」双阈值，落盘模型工件并输出 `reports/alert_queue.csv`。展示层提供深海暗夜风 5 页 Streamlit + Altair 看板与零后端 Apache ECharts 静态交互门户（[`portal/index.html`](portal/index.html)，由 [`scripts/build_portal.py`](scripts/build_portal.py) 编译），均直读汇总 JSON/CSV 即可浏览（无需启动数据库）。数据画像基于 **PostgreSQL**（全列 `COPY FROM STDIN` 导入临时表 + 原生整行 `GROUP BY t` 精确去重）；数仓与工程侧已配套通过本地 Docker Hive/Spark Beeline 实跑验证的 **[Hive SQL 迁移包（3/3 PASS）](sql/hive/README.md)** 与 **[Linux 离线批量打分 + PSI 漂移告警调度脚本](scripts/run_batch_scoring.sh)**。赔付倍率、复核准确率与容量上限均为显式离线假设（**离线模拟降本 58.30%，非线上实时拦截**）。
 
+![ULB 交易反欺诈静态交互门户总览（Apache ECharts）：核心指标、36 小时欺诈波动与风险概览](docs/images/portal_overview.png)
+
+静态交互门户（[`portal/index.html`](portal/index.html)）分为数据画像与风险概览、模型评估与特征解释、双阈值决策与成本模拟、PSI 漂移监控与时间切分 4 个视图，直读 `reports/` 静态产物即可打开。
+
 | 测试集指标 | 结果 | 口径说明 |
 | :--- | :--- | :--- |
 | 平均精确率 (AP) | 0.7684 | 独立测试段（85%–100%，43,838 笔，54 笔欺诈）；500 次时间块 Bootstrap（600s / 37 块，每轮限容 2%）95% CI `[0.6304, 0.8831]` |
