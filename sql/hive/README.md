@@ -1,6 +1,6 @@
 # Hive SQL 迁移包说明
 
-本目录将本地 SQLite 数据画像与离线决策逻辑迁移为标准 Hive SQL（ORC + SNAPPY、按 `dt` 分区），便于在 Hadoop/Hive 数仓环境中复现批处理风控链路。
+本目录将本地 PostgreSQL 数据画像与离线决策逻辑迁移为标准 Hive SQL（ORC + SNAPPY、按 `dt` 分区），便于在 Hadoop/Hive 数仓环境中复现批处理风控链路。
 
 ## 文件清单
 
@@ -10,19 +10,19 @@
 | `01_train_profile_and_eda.hql` | 对齐 `sql/fraud_eda.sql` 的训练段质量检查、相对小时趋势（含末小时不足 1800s 排除）与金额分箱分布，含分区裁剪与防时间穿越边界 |
 | `02_scoring_decision_and_psi.hql` | 双阈值风险分层（放行/复核/拦截）、2% 审核容量截断（`ROW_NUMBER()`）、告警队列排序及样本外 PSI 分箱计算 |
 
-## SQLite vs Hive 语法差异对照
+## PostgreSQL vs Hive 语法差异对照
 
-| 场景 | 本地 SQLite (`sql/fraud_eda.sql`) | 标准 Hive SQL (`sql/hive/*.hql`) |
+| 场景 | 本地 PostgreSQL (`sql/fraud_eda.sql`) | 标准 Hive SQL (`sql/hive/*.hql`) |
 | :--- | :--- | :--- |
-| 整点小时桶 | `CAST(Time / 3600 AS INTEGER)` | `CAST(FLOOR(relative_sec / 3600.0) AS INT)` |
-| 缺失值累加 | `SUM((Time IS NULL) + (Amount IS NULL) + (Class IS NULL))` | `SUM(CASE WHEN col IS NULL THEN 1 ELSE 0 END)` |
-| 空值安全相等 | `t.Time IS k.Time` | `t.relative_sec <=> k.relative_sec`（或直接 `GROUP BY`） |
-| 全字段去重检测 | `feature_key(t.rowid)` 自定义 Python 函数回补 | 显式按 `relative_sec, amount, is_fraud, v1..v28` 做 `GROUP BY`（无 `rowid` 与 UDF 依赖） |
-| 隐式笛卡尔积 | `FROM transactions, final` | 显式 `CROSS JOIN final_ts f` |
-| 分区与防穿越 | 单内存表只灌入训练集 | `WHERE dt = '${hivevar:dt}' AND relative_sec <= ${hivevar:train_end_sec}` |
+| 整点小时桶 | `TRUNC("Time" / 3600.0)::INTEGER` | `CAST(FLOOR(relative_sec / 3600.0) AS INT)` |
+| 缺失值累加 | `COUNT(*) FILTER (WHERE "Time" IS NULL) + COUNT(*) FILTER (WHERE "Amount" IS NULL) + COUNT(*) FILTER (WHERE "Class" IS NULL)` | `SUM(CASE WHEN col IS NULL THEN 1 ELSE 0 END)` |
+| 空值分组与排序 | `GROUP BY`（NULL 归为同组）、`ORDER BY ... NULLS FIRST` | `GROUP BY`（或 `t.relative_sec <=> k.relative_sec` 空值安全相等） |
+| 全字段去重检测 | 原生整行 `GROUP BY t`（全列导入临时表，无 `rowid` 与 UDF 依赖） | 显式按 `relative_sec, amount, is_fraud, v1..v28` 做 `GROUP BY`（无 `rowid` 与 UDF 依赖） |
+| 显式笛卡尔积 | `FROM transactions CROSS JOIN final` | 显式 `CROSS JOIN final_ts f` |
+| 分区与防穿越 | 事务级临时表只灌入训练集（全列 `COPY FROM STDIN`） | `WHERE dt = '${hivevar:dt}' AND relative_sec <= ${hivevar:train_end_sec}` |
 | 容量截断与排序 | Pandas/NumPy `apply_review_limit` | `ROW_NUMBER() OVER (PARTITION BY dt, raw_action ORDER BY fraud_prob DESC, txn_id ASC)` |
 | 对数函数 | Python `np.log(...)` | Hive 内建 `LN(...)` |
-| 存储格式 | `:memory:` SQLite | `PARTITIONED BY (dt STRING) STORED AS ORC` + SNAPPY |
+| 存储格式 | `TEMP TABLE ... ON COMMIT DROP`（PostgreSQL） | `PARTITIONED BY (dt STRING) STORED AS ORC` + SNAPPY |
 
 ## 运行示例
 
@@ -50,7 +50,7 @@ beeline -u "jdbc:hive2://localhost:10000/fraud_risk" \
   -f sql/hive/02_scoring_decision_and_psi.hql
 ```
 
-> 验证说明：全部 3 份 `.hql`（`00` DDL、`01` 训练段画像、`02` 双阈值分层 + 2% 容量截断 + `MAPJOIN` 分箱 PSI）已在本地 Docker `hive-metastore`（`apache/hive:4.0.0`）+ `spark-thrift`（`apache/spark:3.5.6`）共享 `hive-warehouse` 卷环境下通过 Beeline 端到端实跑验证（3/3 PASS）。GitHub CI 未内置 Hive 集群，仓库侧以 `tests/test_ops_and_hive.py` 保障分区字段、LF 换行与无 SQLite 残留语法；迁移至生产集群前需按实际表空间名、临时打分表路径及基线分箱表 `dim_fraud_psi_baseline` 对齐配置。
+> 验证说明：全部 3 份 `.hql`（`00` DDL、`01` 训练段画像、`02` 双阈值分层 + 2% 容量截断 + `MAPJOIN` 分箱 PSI）已在本地 Docker `hive-metastore`（`apache/hive:4.0.0`）+ `spark-thrift`（`apache/spark:3.5.6`）共享 `hive-warehouse` 卷环境下通过 Beeline 端到端实跑验证（3/3 PASS）。GitHub CI 未内置 Hive 集群，仓库侧以 `tests/test_ops_and_hive.py` 保障分区字段、LF 换行与无非标准专属语法残留；迁移至生产集群前需按实际表空间名、临时打分表路径及基线分箱表 `dim_fraud_psi_baseline` 对齐配置。
 
 ## 数据与业务边界说明
 

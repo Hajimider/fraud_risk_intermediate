@@ -4,7 +4,7 @@
 -- 特性：
 --   1. 分区裁剪：限定 dt = '${hivevar:dt}'
 --   2. 防时间穿越：限定 relative_sec <= ${hivevar:train_end_sec}（ULB 0%-70% 训练段截止 129937s）
---   3. 零 SQLite 专属语法：无 rowid / feature_key() / IS 空值相等 / 布尔加法
+--   3. 零方言专属语法：无 rowid / 自定义 UDF / 布尔加法 / 隐式笛卡尔积（对齐 PostgreSQL 标准 SQL）
 -- 调用示例：
 --   beeline -u "jdbc:hive2://localhost:10000/fraud_risk" \
 --     --hivevar dt=2026-01-01 --hivevar train_end_sec=129937 --hivevar min_final_hour_sec=1800 \

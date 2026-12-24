@@ -364,6 +364,7 @@ def test_summarize_layers_cost_and_savings_consistency():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.postgres
 def test_sql_analysis_counts_all_column_nans_and_handles_non_numeric_collisions():
     frame = pd.DataFrame({
         "Time": [10.0, 10.0, 10.0, 20.0],
@@ -375,6 +376,7 @@ def test_sql_analysis_counts_all_column_nans_and_handles_non_numeric_collisions(
     })
     summary, _ = analyze_transactions(frame)
     # 缺失分布：Amount(1) + V1(2) + merchant(1) = 4
+    assert summary["执行后端"] == "PostgreSQL"
     assert summary["缺失值总数"] == 4
     assert summary["关键列缺失"] == {"Time": 0, "Amount": 1, "Class": 0}
     assert summary["三列键重复行数"] == 2

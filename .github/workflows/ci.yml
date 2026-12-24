@@ -12,20 +12,43 @@ env:
   PYTHONIOENCODING: "utf-8"
 
 jobs:
-  checks:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  checks-linux:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: fraud_risk_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d fraud_risk_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres_ci_password@127.0.0.1:5432/fraud_risk_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check --no-cache .
+      - run: pytest -p no:cacheprovider -v
+
+  checks-windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Check Windows legacy default text encoding
-        if: runner.os == 'Windows'
         run: |
           python -c "import locale, sys; print(locale.getencoding()); assert not sys.flags.utf8_mode and locale.getencoding().lower() not in ('utf-8', 'cp65001')"
       - run: python -m pip install -e ".[dev]"
       - run: ruff check --no-cache .
-      - run: pytest -p no:cacheprovider -v
+      - run: pytest -p no:cacheprovider -v -m "not postgres"

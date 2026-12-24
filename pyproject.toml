@@ -14,6 +14,7 @@ dependencies = [
     "matplotlib>=3.7,<4",
     "numpy>=1.24,<3",
     "pandas>=2.0,<3",
+    "psycopg2-binary>=2.9,<3",
     "python-dotenv>=1.0,<2",
     "scikit-learn>=1.4,<2",
     "streamlit==1.61.1",
@@ -44,3 +45,6 @@ ignore = ["E501"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+markers = [
+    "postgres: tests requiring a live PostgreSQL instance configured via DATABASE_URL",
+]

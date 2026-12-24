@@ -82,6 +82,22 @@ def test_hive_sql_has_no_sqlite_specific_syntax():
             )
 
 
+def test_postgres_eda_sql_uses_pure_standard_sql_without_sqlite_hacks():
+    eda_sql = _strip_sql_comments((ROOT / "sql" / "fraud_eda.sql").read_text(encoding="utf-8"))
+    for label, pattern in {
+        "feature_key UDF": r"feature_key\s*\(",
+        "SQLite rowid": r"\browid\b",
+        "SQLite PRAGMA": r"\bPRAGMA\b",
+        "sqlite_ system table": r"\bsqlite_",
+        "boolean addition": r"SUM\s*\(\s*\([^)]*IS\s+NULL\)\s*\+",
+        "implicit cross join": r"\bFROM\s+transactions\s*,\s*final\b",
+    }.items():
+        assert not re.search(pattern, eda_sql, re.IGNORECASE), f"fraud_eda.sql 残留 SQLite 语法: {label}"
+    assert re.search(r"\bGROUP\s+BY\s+t\b", eda_sql, re.IGNORECASE)
+    assert re.search(r"COUNT\s*\(\s*\*\s*\)\s+FILTER\s*\(", eda_sql, re.IGNORECASE)
+    assert re.search(r"\bTRUNC\s*\(", eda_sql, re.IGNORECASE)
+
+
 def test_batch_scoring_script_format_and_flags():
     assert BATCH_SCRIPT.is_file()
     raw = BATCH_SCRIPT.read_bytes()

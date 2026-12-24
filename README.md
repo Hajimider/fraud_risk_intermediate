@@ -8,8 +8,8 @@ ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时�
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://fraudriskintermediate.streamlit.app/)
 [![Hive SQL](https://img.shields.io/badge/Hive%20SQL-3%2F3%20PASS-FDEE21?logo=apachehive&logoColor=black)](sql/hive/README.md)
 [![Linux](https://img.shields.io/badge/Linux-批量打分%20%2B%20PSI%20告警-FCC624?logo=linux&logoColor=black)](scripts/run_batch_scoring.sh)
-[![SQLite](https://img.shields.io/badge/SQLite-CI%20%2F%20零依赖复现-4479A1?logo=sqlite&logoColor=white)](sql/fraud_eda.sql)
-[![Tests](https://img.shields.io/badge/Pytest-51%20passed-0A9EDC?logo=pytest&logoColor=white)](tests/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%7C%20全列画像-4169E1?logo=postgresql&logoColor=white)](sql/fraud_eda.sql)
+[![Tests](https://img.shields.io/badge/Pytest-54%20passed-0A9EDC?logo=pytest&logoColor=white)](tests/)
 [![Ruff](https://img.shields.io/badge/Ruff-checked-261230?logo=ruff&logoColor=white)](pyproject.toml)
 
 [在线看板](https://fraudriskintermediate.streamlit.app/) · [快速开始](#快速开始) · [实验流程](#实验流程) · [看板与结果复盘](#看板与结果复盘) · [数据与决策口径](#数据与决策口径) · [完整报告 JSON](reports/latest.json) · [业务分析](docs/业务分析报告.md) · [运行与部署](docs/运行与部署.md)
@@ -20,7 +20,7 @@ ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时�
 
 欺诈交易在全部流水里只占千分之几，单独看一个 ROC-AUC 离上线处置还差得很远。人工审核能消化的单量有限，错拦好客户也要赔体验。
 
-这份实验基于 ULB 公开信用卡数据（284,807 笔交易，492 笔欺诈，跨度约 48 小时），将建模、双阈值决策与工单导出串成闭环：按唯一时间戳切分训练/验证/测试三段，对比类别加权逻辑回归与 XGBoost，在 2% 人工复核上限内搜索「放行 / 复核 / 拦截」双阈值，落盘工件并输出 `reports/alert_queue.csv`，最终由深海暗夜风 5 页 Streamlit + Altair 看板直读汇总 JSON/CSV 展示（`数据概览`、`模型评估`、`风险策略`、`特征解释`、`AI 分析`）。**SQLite 仅用于零依赖本地复现与 CI 口径核对**；数仓与工程侧已配套通过本地 Docker Hive/Spark Beeline 实跑验证的 **[Hive SQL 迁移包（3/3 PASS）](sql/hive/README.md)** 与 **[Linux 离线批量打分 + PSI 漂移告警调度脚本](scripts/run_batch_scoring.sh)**。赔付倍率、复核准确率与容量上限均为显式离线假设（**离线模拟降本 58.30%，非线上实时拦截**）。
+这份实验基于 ULB 公开信用卡数据（284,807 笔交易，492 笔欺诈，跨度约 48 小时），将建模、双阈值决策与工单导出串成闭环：按唯一时间戳切分训练/验证/测试三段，对比类别加权逻辑回归与 XGBoost，在 2% 人工复核上限内搜索「放行 / 复核 / 拦截」双阈值，落盘工件并输出 `reports/alert_queue.csv`，最终由深海暗夜风 5 页 Streamlit + Altair 看板直读汇总 JSON/CSV 展示（`数据概览`、`模型评估`、`风险策略`、`特征解释`、`AI 分析`）。数据画像基于 **PostgreSQL**（全列 `COPY FROM STDIN` 导入临时表 + 原生整行 `GROUP BY t` 精确去重；仅浏览已有 `reports/` 静态看板或在线演示无需启动数据库）；数仓与工程侧已配套通过本地 Docker Hive/Spark Beeline 实跑验证的 **[Hive SQL 迁移包（3/3 PASS）](sql/hive/README.md)** 与 **[Linux 离线批量打分 + PSI 漂移告警调度脚本](scripts/run_batch_scoring.sh)**。赔付倍率、复核准确率与容量上限均为显式离线假设（**离线模拟降本 58.30%，非线上实时拦截**）。
 
 | 测试集指标 | 结果 | 口径说明 |
 | :--- | :--- | :--- |
@@ -33,7 +33,7 @@ ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时�
 
 ### 几个容易踩坑的地方
 
-时间切分按唯一 `Time` 排。随机拆，或者把同一秒的记录劈到不同集合，都会泄漏未来信息。这里强制同一秒留在同一段，SQLite 画像和逻辑回归的标准化器都只碰 0%–70% 训练集。XGBoost 不吃特征尺度，直接喂 29 维原始特征。
+时间切分按唯一 `Time` 排。随机拆，或者把同一秒的记录劈到不同集合，都会泄漏未来信息。这里强制同一秒留在同一段，PostgreSQL 画像和逻辑回归的标准化器都只碰 0%–70% 训练集。XGBoost 不吃特征尺度，直接喂 29 维原始特征。
 
 双阈值网格在高分尾部做了加密。欺诈率只有 0.173%，人工复核上限卡在 2%，等距网格在顶部几个百分点几乎采不到候选点。这里在 0%–96% 取 25 个点（步长 4%），96%–99% 细化到 0.05%，最后 1%（99%–100%）加密到 0.01%。
 
@@ -41,7 +41,7 @@ ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时�
 
 ## 快速开始
 
-需要 Python 3.10 及以上版本，默认用内置 SQLite 内存库，不用装外部数据库。
+需要 Python 3.10 及以上版本。仅浏览已有 `reports/` 静态看板或在线演示无需启动数据库；运行 `train` / `demo` 执行 PostgreSQL 数据画像时，需先准备 PostgreSQL 实例并配置 `DATABASE_URL`（参考 [`.env.example`](.env.example) 与 [运行与部署](docs/运行与部署.md)）。
 
 ### 1. 直接打开结果看板
 
@@ -56,7 +56,13 @@ python run.py dashboard
 
 ### 2. 用 Kaggle 原始数据复现与批量打分
 
-从 [Kaggle: Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud) 下载 `creditcard.csv` 放到 `data/`，再跑训练：
+从 [Kaggle: Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud) 下载 `creditcard.csv` 放到 `data/`。运行训练前，先在环境变量或项目根目录 `.env` 中配置 `DATABASE_URL`（详见 [`.env.example`](.env.example)）：
+
+```dotenv
+DATABASE_URL=postgresql://postgres:your_password@127.0.0.1:5432/fraud_risk_intermediate
+```
+
+再执行训练：
 
 ```bash
 python run.py train --data data/creditcard.csv --trees 160 --seed 42
@@ -68,11 +74,14 @@ python run.py train --data data/creditcard.csv --trees 160 --seed 42
 python run.py score --input new_transactions.csv --bundle artifacts/model_bundle.joblib --output reports/new_alert_queue.csv
 ```
 
-`score` 会忽略输入里自带的 `Class` 列，按工件内 `cost_parameters.review_capacity` 执行复核容量截断（超容低分复核单降级放行），只保留进入复核或拦截队列的明细，按动作优先级和风险评分降序排。代码检查和测试命令（已接进跨平台 `.github/workflows/ci.yml`，覆盖 Ubuntu + Windows、`PYTHONUTF8=0`）：
+`score` 会忽略输入里自带的 `Class` 列，按工件内 `cost_parameters.review_capacity` 执行复核容量截断（超容低分复核单降级放行），只保留进入复核或拦截队列的明细，按动作优先级和风险评分降序排。代码检查和测试命令（已接入跨平台 `.github/workflows/ci.yml`：`checks-linux` 在 `ubuntu-latest` + `postgres:16-alpine` service 容器中跑全量 **54 项** `pytest`；`checks-windows` 在 `windows-latest` 下校验非 UTF-8 默认编码并运行 `pytest -m "not postgres"`，共 **50 项**）：
 
 ```bash
 python -m ruff check --no-cache .
+# 已配置 DATABASE_URL 且 PostgreSQL 可用时运行全量 54 项
 python -m pytest -p no:cacheprovider -v
+# 无数据库环境下跳过 PostgreSQL 集成测试（50 项）
+python -m pytest -p no:cacheprovider -v -m "not postgres"
 ```
 
 Linux 环境下可用 `scripts/run_batch_scoring.sh` 串联前置检查、离线批量打分（调用 `run.py score`）与验证集十分位 PSI 漂移告警（退出码 `3` 表示明显漂移），定时调度示例见 [`scripts/crontab.example`](scripts/crontab.example)；数仓迁移版本见 [`sql/hive/`](sql/hive/README.md)（全部 3 份 `.hql` 已在本地 Docker `hive-metastore` `apache/hive:4.0.0` + `spark-thrift` `apache/spark:3.5.6` 共享 `hive-warehouse` 卷环境下通过 Beeline 端到端实跑验证，3/3 PASS）。
@@ -81,21 +90,21 @@ Linux 环境下可用 `scripts/run_batch_scoring.sh` 串联前置检查、离线
 
 [![交易反欺诈分析流程：数据检查、时间切分、模型比较与风险决策](docs/images/fraud-analysis-flow.png)](docs/images/fraud-analysis-flow.png)
 
-整条链路分四段：SQLite 只导入训练集（0%–70%）的 `Time`、`Amount`、`Class` 三列，配合全列缺失核查、碰撞回补去重、金额分箱和相对小时趋势完成数据画像；拿同样的 29 维原始特征（`Amount` + `V1`–`V28`）分别拟合逻辑回归（`Pipeline(StandardScaler, LogisticRegression)`）和未标准化的 XGBoost（160 棵树），按验证集 PR-AUC 定主模型；再用高分尾部加密网格在 2% 复核上限下搜最低成本双阈值；最后冻结模型和阈值，在 85%–100% 测试段跑完评估、三层复盘、10 分钟非重叠时间块 Bootstrap（每轮限容）、训练及评估段去重敏感性和样本外 PSI 监控。
+整条链路分四段：PostgreSQL 通过 `COPY FROM STDIN` 将训练集（0%–70%）全部列导入事务级临时表（`TEMP TABLE ... ON COMMIT DROP`），执行纯标准 SQL（原生整行 `GROUP BY t` 全列精确去重、`COUNT(*) FILTER (WHERE ...)` 统计缺失值、`TRUNC("Time" / 3600.0)::INTEGER` 切分相对小时）完成数据画像与金额分箱；拿同样的 29 维原始特征（`Amount` + `V1`–`V28`）分别拟合逻辑回归（`Pipeline(StandardScaler, LogisticRegression)`）和未标准化的 XGBoost（160 棵树），按验证集 PR-AUC 定主模型；再用高分尾部加密网格在 2% 复核上限下搜最低成本双阈值；最后冻结模型和阈值，在 85%–100% 测试段跑完评估、三层复盘、10 分钟非重叠时间块 Bootstrap（每轮限容）、训练及评估段去重敏感性和样本外 PSI 监控。
 
 ## 看板与结果复盘
 
 下面 6 张图截自新版暗夜金融终端看板（深海蓝黑 `#0B1120` 画布、极深午夜侧栏 `#070C17`、电光青 `#38BDF8` 高亮），对应 [`reports/latest.json`](reports/latest.json)，SHA-256 见 [`screenshots.source.json`](docs/images/screenshots.source.json)。
 
-### 1. 数据概览与 SQLite 画像
+### 1. 数据概览与 PostgreSQL 画像
 
 [![数据概览：交易规模、测试集指标、风险分数分布及小时趋势](docs/images/dashboard-overview.png)](docs/images/dashboard-overview.png)
 
 全量 284,807 笔里有 492 笔欺诈（0.173%）。按唯一 `Time` 升序切开后，训练集 192,974 笔（381 笔欺诈，0.1974%）、验证集 47,995 笔（57 笔欺诈，0.1188%）、测试集 43,838 笔（54 笔欺诈，0.1232%）。训练段第 36 相对小时从整点起只覆盖 337 秒（5.6 分钟），不到半小时，所以趋势图剔除了这个桶，只画第 0–35 小时（192,231 笔）。
 
-[![SQLite 数据画像：缺失与重复检查、分标签金额分位及金额区间分布](docs/images/dashboard-sql.png)](docs/images/dashboard-sql.png)
+[![PostgreSQL 数据画像：缺失与重复检查、分标签金额分位及金额区间分布](docs/images/dashboard-sql.png)](docs/images/dashboard-sql.png)
 
-SQLite 画像仅覆盖 0%–70% 训练集，SQL 表仅导入 `Time`、`Amount`、`Class` 三列；缺失值总数按全列统计（本段为 0）。三列键重复 3,733 行，在键碰撞时经自定义函数回补其余字段精算（兼容非数值附加列），全字段重复行为 705 行。金额分布明显右偏：正常交易均值 89.43、中位数 22.90，欺诈交易均值 116.42、中位数为 11.40；381 笔欺诈中有 187 笔落在 0–10 区间，均值受少数大额盗刷拉高。
+PostgreSQL 画像仅覆盖 0%–70% 训练集，通过 `COPY FROM STDIN` 将全部列导入事务级临时表（提交后自动销毁）；缺失值总数按全列统计（本段为 0），关键列缺失用 `COUNT(*) FILTER (WHERE ...)` 分别核查。三列键重复 3,733 行，全字段重复行由原生整行 `GROUP BY t` 精确计算，共 705 行。金额分布明显右偏：正常交易均值 89.43、中位数 22.90，欺诈交易均值 116.42、中位数为 11.40；381 笔欺诈中有 187 笔落在 0–10 区间，均值受少数大额盗刷拉高。
 
 ### 2. 模型评估、PSI 与去重对照
 
@@ -164,7 +173,7 @@ XGBoost 在两个指标上都微弱领先，按验证集 PR-AUC 选定为 XGBoos
 ```text
 全量 284,807 笔（按唯一 Time 升序，同秒不拆）
 ├── 训练集：0%–70%，192,974 笔（381 笔欺诈，0–129,937 秒）
-│           └── SQLite 画像（仅载入 3 列，小时图剔除不足半小时的第 36 小时）与逻辑回归标准化器仅在此段拟合
+│           └── PostgreSQL 画像（全列 COPY 导入临时表，小时图剔除不足半小时的第 36 小时）与逻辑回归标准化器仅在此段拟合
 ├── 验证集：70%–85%，47,995 笔（57 笔欺诈，129,938–150,823 秒）
 │           └── 按 PR-AUC 选模型，用顶部加密网格搜索双阈值
 └── 测试集：85%–100%，43,838 笔（54 笔欺诈，150,824–172,792 秒）
@@ -187,15 +196,15 @@ XGBoost 在两个指标上都微弱领先，按验证集 PR-AUC 选定为 XGBoos
 
 ```text
 fraud_risk_intermediate/
-├── .github/workflows/ci.yml    # 跨平台 CI（Ubuntu + Windows，Python 3.11，PYTHONUTF8=0，ruff + pytest）
+├── .github/workflows/ci.yml    # 分层 CI：Linux（postgres:16-alpine 全量 54 项）+ Windows（非 UTF-8 编码 + 非 PG 50 项）
 ├── .streamlit/config.toml      # 暗夜金融终端主题配置（Obsidian Dark）
 ├── run.py                      # 命令行入口（demo / train / score / dashboard）
 ├── fraud_model.py              # 唯一 Time 切分、成本计算、分层复盘与顶部加密阈值搜索
 ├── experiments.py              # 模型对照、时间块 Bootstrap、训练/评估段去重、样本外 PSI 与工件导出
 ├── scoring.py                  # 本地模型工件加载、批量打分（执行复核容量上限）与工单生成
-├── sql_analysis.py             # SQLite 3 列导入、全列缺失统计、碰撞精算重复（兼容非数值列）与画像查询
+├── sql_analysis.py             # PostgreSQL 全列 COPY 导入临时表、缺失统计、原生整行去重与画像查询
 ├── sql/
-│   ├── fraud_eda.sql           # 本地 SQLite 关键列缺失、重复、末小时排除与金额分箱 SQL
+│   ├── fraud_eda.sql           # 纯标准 PostgreSQL 画像 SQL（整行 GROUP BY t、FILTER 缺失、TRUNC 小时桶与金额分箱）
 │   └── hive/                   # 标准 Hive SQL 迁移包（ORC/dt 分区 DDL、训练画像、双阈值+容量截断+PSI；Beeline 3/3 实跑）
 ├── scripts/
 │   ├── run_batch_scoring.sh    # Linux 离线批量打分与 PSI 漂移告警脚本（LF + set -euo pipefail）
@@ -211,7 +220,7 @@ fraud_risk_intermediate/
 │   └── alert_queue.csv         # 冻结策略导出的测试集复核/拦截工单（157 条）
 ├── docs/                       # 业务分析报告、运行部署说明、流程图与 6 张看板截图
 └── tests/                      # 单元测试、回归测试与运维/Hive 静态校验
-    ├── test_core.py            # 防泄漏切分、阈值、SQLite、AI 降级、动态文案与看板烟测
+    ├── test_core.py            # 防泄漏切分、阈值、PostgreSQL 画像、AI 降级、动态文案与看板烟测
     ├── test_scoring_and_metrics.py # 工件、容量截断、CLI、块状 Bootstrap、PSI、去重与看板专项回归
     └── test_ops_and_hive.py    # Hive SQL 分区/语法规范、批处理脚本 LF/安全选项与 CLI 参数一致性校验
 ```

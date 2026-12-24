@@ -19,7 +19,7 @@ from fraud_model import (
     time_split,
 )
 from scoring import load_bundle, predict_scores
-from sql_analysis import analyze_transactions
+from sql_analysis import analyze_transactions, load_database_url
 
 
 def test_time_split_is_chronological_and_timestamp_safe():
@@ -68,7 +68,8 @@ def test_policy_quantile_grid_has_dense_upper_tail():
     assert result["拦截阈值"] >= 0.98
 
 
-def test_sqlite_eda_summarizes_rows_missing_and_duplicates():
+@pytest.mark.postgres
+def test_postgres_eda_summarizes_rows_missing_and_duplicates():
     frame = make_demo_data(100)
     frame.loc[0, "Amount"] = np.nan
     frame = pd.concat([frame, frame.iloc[[2]]], ignore_index=True)
@@ -76,7 +77,56 @@ def test_sqlite_eda_summarizes_rows_missing_and_duplicates():
     assert summary["交易总数"] == len(frame)
     assert summary["缺失值总数"] == 1
     assert summary["重复行数"] == 1
+    assert summary["执行后端"] == "PostgreSQL"
     assert {"相对小时", "欺诈率"}.issubset(hourly.columns)
+
+
+def test_sql_analysis_rejects_missing_database_url_and_invalid_inputs():
+    with pytest.raises(ValueError, match="缺少字段"):
+        analyze_transactions(pd.DataFrame({"Time": [0.0], "Amount": [10.0]}))
+    with pytest.raises(ValueError, match="不能为空"):
+        analyze_transactions(pd.DataFrame(columns=["Time", "Amount", "Class"]))
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        load_database_url(environ={})
+
+
+@pytest.mark.postgres
+def test_postgres_eda_edge_cases_null_empty_neg_zero_and_time_bounds():
+    frame = pd.DataFrame({
+        "Time": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3600.0 + 1800.0],
+        "Amount": [0.0, -0.0, 10.0, 10.0, 10.0, 10.0, 20.0, 20.0, 20.0, 30.0],
+        "Class": [0, 0, 1, 1, 1, 1, 0, 0, 0, 1],
+        "note": ["", "", "", None, None, r'\N,"a"' + "\nb", "x", "x", "x", "end"],
+        "mixed": [1, 1, "a", "a", "a", "a", 1, "1", True, None],
+        "raw": [b"\x00\x01", b"\x00\x01", b"z", b"z", b"z", b"z", b"k", b"k", b"k", None],
+        "metric": [np.nan, np.nan, 1.5, 1.5, 1.5, 1.5, 0.0, 0.0, 0.0, 2.0],
+    })
+    summary, hourly = analyze_transactions(frame)
+    assert summary["执行后端"] == "PostgreSQL"
+    # row 0 & 1: 0.0 == -0.0, "" == "", 1 == 1, b"\x00\x01" == b"\x00\x01", NaN == NaN -> 1 duplicate
+    # row 2 ("") vs row 3 & 4 (None): "" != None, row 3 == row 4 -> 1 duplicate
+    # row 6, 7, 8: mixed [1, "1", True] are distinct -> 0 duplicates
+    assert summary["重复行数"] == 2
+    assert summary["小时画像口径"]["末小时"] == 1
+    assert summary["小时画像口径"]["末小时覆盖秒数"] == pytest.approx(1800.0)
+    assert summary["小时画像口径"]["排除末小时"] is False
+    assert hourly["相对小时"].tolist() == [0, 1]
+
+    # 负数时间截断向零取整（-3599 -> 0, -3601 -> -1），与原口径一致
+    neg_frame = pd.DataFrame({"Time": [-3601.0, -3599.0], "Amount": [12.0, 24.0], "Class": [0, 1]})
+    neg_summary, neg_hourly = analyze_transactions(neg_frame)
+    assert neg_summary["小时画像口径"]["末小时"] == 0
+    assert neg_summary["小时画像口径"]["排除末小时"] is True
+    assert neg_hourly["相对小时"].tolist() == [-1]
+
+    # 全 NULL Time 不报错
+    null_time_frame = pd.DataFrame({"Time": [np.nan, np.nan], "Amount": [5.0, np.nan], "Class": [0, 1]})
+    null_summary, null_hourly = analyze_transactions(null_time_frame)
+    assert null_summary["关键列缺失"] == {"Time": 2, "Amount": 1, "Class": 0}
+    assert null_summary["小时画像口径"]["末小时"] is None
+    assert null_summary["小时画像口径"]["末小时覆盖秒数"] is None
+    assert null_summary["小时画像口径"]["排除末小时"] is False
+    assert null_hourly.empty
 
 
 def test_ai_without_key_returns_real_static_summary():
@@ -189,6 +239,7 @@ def test_ai_payload_enforces_length_and_qwen_thinking_limits():
     assert "闭环" in prompt
 
 
+@pytest.mark.postgres
 def test_run_experiment_exports_native_importance_and_simplified_report(tmp_path, monkeypatch):
     frame = make_demo_data(1200)
     train, validation, test = time_split(frame)
@@ -211,6 +262,7 @@ def test_run_experiment_exports_native_importance_and_simplified_report(tmp_path
     assert report == json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))
     assert report["时间切分"] == {"训练集": 840, "验证集": 180, "测试集": 180}
     assert report["SQL数据概况"]["交易总数"] == 840
+    assert report["SQL数据概况"]["执行后端"] == "PostgreSQL"
     assert {row["模型"] for row in report["模型比较"]} == {"logistic", "xgboost"}
     for row in report["模型比较"]:
         assert 0.0 <= row["验证PR-AUC"] <= 1.0

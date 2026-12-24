@@ -1157,11 +1157,11 @@ def overview(report, hour_profile):
 
     sql = report["SQL数据概况"]
     hourly_scope = sql.get("小时画像口径", {})
-    scope_note = "训练集 0%–70%（仅载入 Time、Amount、Class）"
+    scope_note = "训练集 0%–70%（全列导入，原生整行去重）"
     if hourly_scope.get("排除末小时"):
         hour, minutes = hourly_scope["末小时"], hourly_scope["末小时覆盖秒数"] / 60
         scope_note += f" · 第 {hour} 小时仅 {minutes:.1f} 分钟已剔除"
-    section_header("SQLite 数据画像", scope_note, anchor_id="sqlite-profile")
+    section_header("PostgreSQL 数据画像", scope_note, anchor_id="postgres-profile")
 
     left, right = st.columns([0.92, 1.85], gap="small")
     with left, st.container(border=True):

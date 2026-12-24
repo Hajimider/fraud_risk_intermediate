@@ -45,7 +45,7 @@ def main():
             seed=args.seed,
             output_dir=args.output_dir,
         )
-    except (ValueError, OSError) as err:
+    except (ValueError, OSError, RuntimeError) as err:
         LOGGER.error("%s 操作失败：%s", args.command, err)
         parser.exit(2)
     result = {key: report[key] for key in ("数据来源", "选定模型", "测试指标", "测试成本")}
