@@ -370,30 +370,42 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>交易反欺诈识别与风险决策门户 · Apache ECharts</title>
+  <title>RISK DESK · ULB 交易反欺诈离线决策台</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230E0E11'/%3E%3Crect x='1' y='1' width='30' height='30' rx='5' fill='none' stroke='%23D97706' stroke-width='1.5' stroke-opacity='0.65'/%3E%3Cpath d='M16 5l9 4v6.6c0 5.5-3.8 10.2-9 11.4-5.2-1.2-9-5.9-9-11.4V9l9-4z' fill='%2318181D' stroke='%23D97706' stroke-width='1.6'/%3E%3Cpath d='M12 16l2.8 2.8L20.5 13' fill='none' stroke='%23F59E0B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <style>
     :root {
-      --bg-canvas: #0B1120;
-      --bg-sidebar: #070D19;
-      --bg-card: #111827;
-      --bg-card-elevated: #151F33;
-      --border-subtle: #1E293B;
-      --border-strong: #2B3B55;
-      --cyan: #06B6D4;
-      --blue: #3B82F6;
-      --emerald: #10B981;
+      --bg-canvas: #111114;
+      --bg-masthead: #0E0E11;
+      --bg-rail: #131317;
+      --bg-card: #18181D;
+      --bg-panel: #1F1F26;
+      --bg-well: #141418;
+      --border-subtle: #2A2A32;
+      --border-strong: #3B3B46;
+      --border-hairline: rgba(255, 255, 255, 0.06);
+
+      --copper: #D97706;
       --amber: #F59E0B;
-      --coral: #F43F5E;
-      --text-primary: #F8FAFC;
-      --text-secondary: #CBD5E1;
-      --text-muted: #94A3B8;
-      --text-subtle: #64748B;
-      --sidebar-width: 268px;
-      --radius-lg: 14px;
-      --radius-md: 10px;
-      --radius-sm: 7px;
-      --font-sans: "Inter", "SF Pro Display", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-      --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --amber-soft: #FCD34D;
+      --steel: #60A5FA;
+      --steel-deep: #3B82F6;
+      --crimson: #EF4444;
+      --crimson-soft: #FCA5A5;
+      --sage: #34D399;
+      --sage-soft: #6EE7B7;
+      --graphite-bar: #52525B;
+
+      --text-primary: #F4F4F5;
+      --text-secondary: #D4D4D8;
+      --text-muted: #A1A1AA;
+      --text-subtle: #71717A;
+
+      --max-width: 1440px;
+      --radius-card: 8px;
+      --radius-inner: 6px;
+      --radius-xs: 4px;
+      --font-sans: "Inter", "SF Pro Text", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
     }
 
     * {
@@ -406,10 +418,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       background: var(--bg-canvas);
       color: var(--text-primary);
       font-family: var(--font-sans);
-      font-size: 14px;
-      line-height: 1.55;
+      font-size: 13.5px;
+      line-height: 1.5;
       min-height: 100vh;
       -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      background-image:
+        radial-gradient(1100px 360px at 50% -140px, rgba(217, 119, 6, 0.065), transparent 62%),
+        linear-gradient(180deg, #101013 0%, var(--bg-canvas) 260px);
     }
 
     .num, .kpi-value, td.num, th.num {
@@ -422,231 +440,113 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       font-variant-numeric: tabular-nums;
     }
 
-    /* Layout Shell */
-    .app-shell {
-      display: flex;
-      min-height: 100vh;
-      background:
-        radial-gradient(900px 420px at 82% -10%, rgba(6, 182, 212, 0.08), transparent 65%),
-        radial-gradient(720px 360px at 28% -8%, rgba(59, 130, 246, 0.07), transparent 65%),
-        var(--bg-canvas);
+    code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--amber-soft);
+      background: rgba(217, 119, 6, 0.1);
+      border: 1px solid rgba(217, 119, 6, 0.22);
+      padding: 1px 5px;
+      border-radius: 3px;
     }
 
-    /* Fixed Left Sidebar */
-    .sidebar {
-      position: fixed;
+    /* ---------- Dual-Row Precision Command Bar ---------- */
+    .command-shell {
+      position: sticky;
       top: 0;
-      left: 0;
-      bottom: 0;
-      width: var(--sidebar-width);
-      background: var(--bg-sidebar);
-      border-right: 1px solid var(--border-subtle);
+      z-index: 40;
+      background: rgba(14, 14, 17, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-subtle);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
+    }
+
+    .command-row-top {
+      background: var(--bg-masthead);
+      border-bottom: 1px solid #222229;
+    }
+
+    .command-inner {
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    .masthead-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      min-height: 58px;
+      padding: 10px 0;
+      flex-wrap: wrap;
+    }
+
+    .brand-plate {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      min-width: 0;
+    }
+
+    .brand-emblem {
+      width: 34px;
+      height: 34px;
+      border-radius: 6px;
+      background: linear-gradient(145deg, #211C17 0%, #16161B 100%);
+      border: 1px solid rgba(217, 119, 6, 0.48);
+      box-shadow: inset 0 1px 0 rgba(252, 211, 77, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--amber);
+      flex-shrink: 0;
+    }
+
+    .brand-copy {
       display: flex;
       flex-direction: column;
-      z-index: 40;
-      padding: 22px 16px 18px;
-      transition: transform 0.22s ease;
+      gap: 2px;
+      min-width: 0;
     }
 
-    .brand-block {
-      padding: 4px 8px 18px;
-      border-bottom: 1px solid var(--border-subtle);
-      margin-bottom: 18px;
-    }
-
-    .brand-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 11px;
+    .brand-kicker {
+      font-family: var(--font-mono);
+      font-size: 10px;
       font-weight: 600;
-      letter-spacing: 0.04em;
-      color: var(--cyan);
-      background: rgba(6, 182, 212, 0.11);
-      border: 1px solid rgba(6, 182, 212, 0.28);
-      padding: 3px 9px;
-      border-radius: 999px;
-      margin-bottom: 10px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--amber);
+      display: flex;
+      align-items: center;
+      gap: 7px;
     }
 
-    .brand-dot {
+    .live-pip {
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: var(--cyan);
-      box-shadow: 0 0 8px var(--cyan);
+      background: var(--amber);
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.72);
     }
 
     .brand-title {
-      font-size: 16px;
+      font-size: 15.5px;
       font-weight: 700;
-      color: var(--text-primary);
       letter-spacing: -0.01em;
-      line-height: 1.35;
-    }
-
-    .brand-subtitle {
-      margin-top: 4px;
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-
-    .nav-label {
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--text-subtle);
-      padding: 0 10px 8px;
-    }
-
-    .nav-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      flex: 1;
-    }
-
-    .nav-btn {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      gap: 11px;
-      padding: 11px 12px;
-      border-radius: var(--radius-md);
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--text-secondary);
-      font-size: 13.5px;
-      font-weight: 500;
-      cursor: pointer;
-      text-align: left;
-      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
-    }
-
-    .nav-btn:hover {
-      background: rgba(30, 41, 59, 0.55);
       color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .nav-btn.active {
-      background: linear-gradient(90deg, rgba(6, 182, 212, 0.16), rgba(59, 130, 246, 0.08));
-      border-color: rgba(6, 182, 212, 0.38);
-      color: var(--text-primary);
-      box-shadow: inset 3px 0 0 var(--cyan);
-    }
-
-    .nav-btn svg {
-      width: 17px;
-      height: 17px;
-      flex-shrink: 0;
-      opacity: 0.85;
-    }
-
-    .nav-btn.active svg {
-      color: var(--cyan);
-      opacity: 1;
-    }
-
-    .nav-meta {
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
-    }
-
-    .nav-sub {
-      font-size: 11px;
+    .brand-title-sep {
       color: var(--text-subtle);
       font-weight: 400;
+      margin: 0 6px;
     }
 
-    .nav-btn.active .nav-sub {
-      color: var(--text-muted);
-    }
-
-    .sidebar-footer {
-      margin-top: 16px;
-      padding: 12px;
-      border-radius: var(--radius-md);
-      background: rgba(17, 24, 39, 0.85);
-      border: 1px solid var(--border-subtle);
-      font-size: 11.5px;
-      color: var(--text-muted);
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .sidebar-footer-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .sidebar-footer-val {
-      color: var(--text-secondary);
-      font-family: var(--font-mono);
-      font-size: 11px;
-    }
-
-    /* Main Workspace */
-    .main-area {
-      flex: 1;
-      margin-left: var(--sidebar-width);
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 30;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 16px 28px;
-      background: rgba(11, 17, 32, 0.86);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border-subtle);
-    }
-
-    .topbar-left {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      min-width: 0;
-    }
-
-    .menu-toggle {
-      display: none;
-      align-items: center;
-      justify-content: center;
-      width: 36px;
-      height: 36px;
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border-subtle);
-      background: var(--bg-card);
-      color: var(--text-primary);
-      cursor: pointer;
-    }
-
-    .page-title {
-      font-size: 19px;
-      font-weight: 700;
-      letter-spacing: -0.015em;
-      color: var(--text-primary);
-    }
-
-    .page-desc {
-      font-size: 12.5px;
-      color: var(--text-muted);
-      margin-top: 2px;
-    }
-
-    .topbar-pills {
+    .readout-strip {
       display: flex;
       align-items: center;
       gap: 8px;
@@ -654,168 +554,247 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       justify-content: flex-end;
     }
 
-    .status-pill {
+    .readout-chip {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
       padding: 5px 10px;
-      border-radius: 999px;
-      background: var(--bg-card);
+      border-radius: var(--radius-xs);
+      background: var(--bg-panel);
       border: 1px solid var(--border-subtle);
-      font-size: 12px;
-      color: var(--text-secondary);
+      box-shadow: inset 0 1px 0 var(--border-hairline);
+      font-size: 11.5px;
+      color: var(--text-muted);
       white-space: nowrap;
     }
 
-    .status-pill strong {
-      color: var(--text-primary);
+    .readout-chip .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .readout-chip strong {
       font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      letter-spacing: -0.01em;
+    }
+
+    .readout-chip.copper { border-color: rgba(217, 119, 6, 0.34); }
+    .readout-chip.copper strong { color: var(--amber-soft); }
+    .readout-chip.crimson { border-color: rgba(239, 68, 68, 0.32); }
+    .readout-chip.crimson strong { color: var(--crimson-soft); }
+    .readout-chip.sage { border-color: rgba(52, 211, 153, 0.3); }
+    .readout-chip.sage strong { color: var(--sage-soft); }
+    .readout-chip.steel { border-color: rgba(96, 165, 250, 0.3); }
+    .readout-chip.steel strong { color: #93C5FD; }
+
+    /* Row 2: Industrial Tab Rail */
+    .command-row-nav {
+      background: var(--bg-rail);
+    }
+
+    .tab-rail {
+      display: flex;
+      align-items: stretch;
+      justify-content: space-between;
+      gap: 16px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .tab-rail::-webkit-scrollbar {
+      display: none;
+    }
+
+    .nav-tabs {
+      display: flex;
+      align-items: stretch;
+      gap: 2px;
+      min-width: max-content;
+    }
+
+    .nav-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 16px;
+      border: none;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .nav-btn:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    .nav-btn.active {
+      color: var(--text-primary);
+      background: #1B1B22;
+      border-bottom-color: var(--copper);
+    }
+
+    .nav-idx {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-subtle);
+      background: #1A1A20;
+      border: 1px solid var(--border-subtle);
+      padding: 1px 5px;
+      border-radius: 3px;
+      line-height: 1.3;
+    }
+
+    .nav-btn.active .nav-idx {
+      color: var(--amber-soft);
+      border-color: rgba(217, 119, 6, 0.45);
+      background: rgba(217, 119, 6, 0.14);
+    }
+
+    .rail-meta {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-subtle);
+      white-space: nowrap;
+      padding-left: 12px;
+    }
+
+    .rail-meta span strong {
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    /* ---------- Main Full-Width Canvas ---------- */
+    .workspace {
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 20px 24px 44px;
+    }
+
+    .view-header {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      flex-wrap: wrap;
+    }
+
+    .page-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .page-title::before {
+      content: "";
+      display: inline-block;
+      width: 3px;
+      height: 16px;
+      border-radius: 2px;
+      background: linear-gradient(180deg, var(--amber), var(--copper));
+    }
+
+    .page-desc {
+      margin-top: 4px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .view-meta-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .meta-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      padding: 3px 9px;
+      border-radius: var(--radius-xs);
+      white-space: nowrap;
+    }
+
+    .meta-tag strong {
+      color: var(--text-secondary);
       font-weight: 600;
     }
 
-    .dot-emerald { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); }
-    .dot-amber { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
-    .dot-coral { width: 7px; height: 7px; border-radius: 50%; background: var(--coral); }
-    .dot-cyan { width: 7px; height: 7px; border-radius: 50%; background: var(--cyan); }
-
-    .content-wrap {
-      padding: 24px 28px 40px;
-      max-width: 1520px;
-      width: 100%;
-      margin: 0 auto;
+    .cdn-banner {
+      display: none;
+      padding: 11px 14px;
+      border-radius: var(--radius-inner);
+      background: rgba(217, 119, 6, 0.12);
+      border: 1px solid rgba(217, 119, 6, 0.4);
+      color: var(--amber-soft);
+      font-size: 12.5px;
+      margin-bottom: 16px;
     }
 
     .view-section {
       display: none;
       flex-direction: column;
-      gap: 20px;
-      animation: fadeIn 0.18s ease-out;
+      gap: 18px;
+      animation: panelReveal 0.18s ease-out;
     }
 
     .view-section.active {
       display: flex;
     }
 
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(4px); }
+    @keyframes panelReveal {
+      from { opacity: 0; transform: translateY(3px); }
       to { opacity: 1; transform: translateY(0); }
     }
 
-    /* Banner alert when ECharts fails offline */
-    .cdn-banner {
-      display: none;
-      padding: 12px 16px;
-      border-radius: var(--radius-md);
-      background: rgba(245, 158, 11, 0.12);
-      border: 1px solid rgba(245, 158, 11, 0.35);
-      color: #FDE68A;
-      font-size: 13px;
-      margin-bottom: 16px;
-    }
-
-    /* KPI Grid */
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 14px;
-    }
-
-    .kpi-card {
-      position: relative;
-      background: linear-gradient(180deg, rgba(21, 31, 51, 0.92) 0%, rgba(17, 24, 39, 0.98) 100%);
-      border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
-      padding: 16px 16px 14px;
-      overflow: hidden;
-      transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    .kpi-card::before {
-      content: "";
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 2px;
-      background: var(--accent-color, var(--cyan));
-      opacity: 0.9;
-    }
-
-    .kpi-card:hover {
-      border-color: var(--accent-color, var(--cyan));
-      box-shadow: 0 0 22px rgba(6, 182, 212, 0.12);
-      transform: translateY(-1px);
-    }
-
-    .kpi-label {
-      font-size: 12px;
-      color: var(--text-muted);
-      font-weight: 500;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-    }
-
-    .kpi-tag {
-      font-size: 10.5px;
-      padding: 1px 7px;
-      border-radius: 999px;
-      font-weight: 600;
-      border: 1px solid currentColor;
-      opacity: 0.9;
-    }
-
-    .kpi-value {
-      margin-top: 10px;
-      font-size: 25px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      color: var(--text-primary);
-      line-height: 1.15;
-    }
-
-    .kpi-sub {
-      margin-top: 8px;
-      font-size: 11.5px;
-      color: var(--text-muted);
-      line-height: 1.4;
-    }
-
-    /* Card Containers */
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 18px;
-    }
-
-    .grid-3 {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
-    }
-
-    .grid-12 {
-      display: grid;
-      grid-template-columns: 7fr 5fr;
-      gap: 18px;
-    }
-
-    .grid-57 {
-      display: grid;
-      grid-template-columns: 5fr 7fr;
-      gap: 18px;
-    }
-
+    /* ---------- Industrial Graphite Cards ---------- */
     .card {
+      position: relative;
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
+      border-radius: var(--radius-card);
       padding: 18px 20px;
       display: flex;
       flex-direction: column;
       gap: 14px;
       min-width: 0;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 16px;
+      right: 16px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(217, 119, 6, 0.24), rgba(255, 255, 255, 0.09), transparent);
+      pointer-events: none;
     }
 
     .card-header {
@@ -827,9 +806,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     .card-title {
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 650;
       color: var(--text-primary);
+      letter-spacing: -0.01em;
       display: flex;
       align-items: center;
       gap: 8px;
@@ -841,44 +821,151 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       margin-top: 3px;
     }
 
+    /* ---------- Grid System ---------- */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .grid-12 {
+      display: grid;
+      grid-template-columns: 7fr 5fr;
+      gap: 16px;
+    }
+
+    .grid-57 {
+      display: grid;
+      grid-template-columns: 5fr 7fr;
+      gap: 16px;
+    }
+
+    .grid-75 {
+      display: grid;
+      grid-template-columns: 7fr 5fr;
+      gap: 16px;
+    }
+
+    /* ---------- KPI Cards ---------- */
+    .kpi-card {
+      position: relative;
+      background: linear-gradient(180deg, #1D1D24 0%, var(--bg-card) 100%);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-card);
+      padding: 15px 15px 14px;
+      overflow: hidden;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+      transition: border-color 0.16s ease, transform 0.16s ease;
+    }
+
+    .kpi-card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: var(--accent-color, var(--copper));
+      opacity: 0.92;
+    }
+
+    .kpi-card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .kpi-label {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .kpi-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 3px;
+      font-weight: 600;
+      border: 1px solid currentColor;
+      opacity: 0.92;
+      white-space: nowrap;
+    }
+
+    .kpi-value {
+      margin-top: 10px;
+      font-family: var(--font-mono);
+      font-size: 23px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--text-primary);
+      line-height: 1.15;
+    }
+
+    .kpi-sub {
+      margin-top: 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    /* ---------- Badges ---------- */
     .badge {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      font-size: 11px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
       font-weight: 600;
-      padding: 3px 9px;
-      border-radius: 999px;
+      padding: 2px 8px;
+      border-radius: var(--radius-xs);
       white-space: nowrap;
+      letter-spacing: 0.01em;
     }
 
-    .badge-cyan { background: rgba(6, 182, 212, 0.14); color: #67E8F9; border: 1px solid rgba(6, 182, 212, 0.32); }
-    .badge-blue { background: rgba(59, 130, 246, 0.14); color: #93C5FD; border: 1px solid rgba(59, 130, 246, 0.32); }
-    .badge-emerald { background: rgba(16, 185, 129, 0.14); color: #6EE7B7; border: 1px solid rgba(16, 185, 129, 0.32); }
-    .badge-amber { background: rgba(245, 158, 11, 0.14); color: #FCD34D; border: 1px solid rgba(245, 158, 11, 0.32); }
-    .badge-coral { background: rgba(244, 63, 94, 0.14); color: #FDA4AF; border: 1px solid rgba(244, 63, 94, 0.32); }
+    .badge-copper { background: rgba(217, 119, 6, 0.14); color: var(--amber-soft); border: 1px solid rgba(217, 119, 6, 0.38); }
+    .badge-steel { background: rgba(96, 165, 250, 0.12); color: #93C5FD; border: 1px solid rgba(96, 165, 250, 0.32); }
+    .badge-sage { background: rgba(52, 211, 153, 0.11); color: var(--sage-soft); border: 1px solid rgba(52, 211, 153, 0.32); }
+    .badge-crimson { background: rgba(239, 68, 68, 0.13); color: var(--crimson-soft); border: 1px solid rgba(239, 68, 68, 0.36); }
+    .badge-slate { background: rgba(161, 161, 170, 0.1); color: var(--text-secondary); border: 1px solid rgba(161, 161, 170, 0.25); }
 
-    /* Segmented toggle buttons */
+    /* ---------- Segmented Toggle ---------- */
     .seg-group {
       display: inline-flex;
-      background: #0B1120;
+      background: var(--bg-well);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-sm);
-      padding: 3px;
-      gap: 3px;
+      border-radius: var(--radius-xs);
+      padding: 2px;
+      gap: 2px;
     }
 
     .seg-btn {
-      border: none;
+      border: 1px solid transparent;
       background: transparent;
       color: var(--text-muted);
-      font-size: 12px;
+      font-family: inherit;
+      font-size: 11.5px;
       font-weight: 500;
-      padding: 5px 11px;
-      border-radius: 5px;
+      padding: 4px 10px;
+      border-radius: 3px;
       cursor: pointer;
-      transition: background 0.15s ease, color 0.15s ease;
       white-space: nowrap;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
     }
 
     .seg-btn:hover {
@@ -886,12 +973,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     .seg-btn.active {
-      background: rgba(6, 182, 212, 0.18);
-      color: #67E8F9;
-      box-shadow: inset 0 0 0 1px rgba(6, 182, 212, 0.35);
+      background: rgba(217, 119, 6, 0.16);
+      color: var(--amber-soft);
+      border-color: rgba(217, 119, 6, 0.42);
     }
 
-    /* Chart containers */
+    /* ---------- Chart Containers ---------- */
     .chart-box {
       width: 100%;
       height: 360px;
@@ -899,7 +986,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     .chart-box-tall {
       width: 100%;
-      height: 410px;
+      height: 416px;
+    }
+
+    .chart-box-md {
+      width: 100%;
+      height: 320px;
     }
 
     .chart-box-sm {
@@ -907,13 +999,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       height: 290px;
     }
 
-    /* Data Tables */
+    /* ---------- Tables ---------- */
     .table-wrap {
       width: 100%;
       overflow-x: auto;
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      background: rgba(11, 17, 32, 0.55);
+      border-radius: var(--radius-inner);
+      background: var(--bg-well);
     }
 
     table {
@@ -924,12 +1016,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     thead th {
       text-align: left;
-      padding: 10px 12px;
+      padding: 9px 12px;
       color: var(--text-muted);
+      font-size: 11.5px;
       font-weight: 600;
-      background: rgba(15, 23, 42, 0.9);
+      background: var(--bg-panel);
       border-bottom: 1px solid var(--border-subtle);
       white-space: nowrap;
+      letter-spacing: 0.01em;
     }
 
     thead th.num, tbody td.num {
@@ -937,9 +1031,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     tbody td {
-      padding: 9px 12px;
+      padding: 8.5px 12px;
       color: var(--text-secondary);
-      border-bottom: 1px solid rgba(30, 41, 59, 0.65);
+      border-bottom: 1px solid rgba(42, 42, 50, 0.72);
       white-space: nowrap;
     }
 
@@ -948,14 +1042,18 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     tbody tr:hover {
-      background: rgba(30, 41, 59, 0.38);
+      background: rgba(255, 255, 255, 0.025);
     }
 
     .row-highlight {
-      background: rgba(6, 182, 212, 0.08);
+      background: rgba(217, 119, 6, 0.075);
     }
 
-    /* Quality & Info Grids */
+    .row-highlight:hover {
+      background: rgba(217, 119, 6, 0.11);
+    }
+
+    /* ---------- Mini Stat Wells ---------- */
     .metric-grid-2 {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -965,14 +1063,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .metric-grid-4 {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 10px;
+      gap: 12px;
     }
 
     .mini-stat {
-      background: rgba(11, 17, 32, 0.68);
+      background: var(--bg-panel);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-inner);
       padding: 12px 14px;
+      box-shadow: inset 0 1px 0 var(--border-hairline);
     }
 
     .mini-stat-label {
@@ -982,19 +1081,22 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     .mini-stat-val {
       margin-top: 5px;
-      font-size: 18px;
+      font-family: var(--font-mono);
+      font-size: 17.5px;
       font-weight: 700;
       color: var(--text-primary);
       font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
     }
 
     .mini-stat-note {
       margin-top: 4px;
       font-size: 11px;
       color: var(--text-subtle);
+      line-height: 1.4;
     }
 
-    /* Confusion Matrix 2x2 */
+    /* ---------- Confusion Matrix 2x2 ---------- */
     .cm-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1002,19 +1104,20 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     .cm-cell {
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-inner);
       padding: 13px 14px;
       border: 1px solid var(--border-subtle);
-      background: rgba(11, 17, 32, 0.68);
+      background: var(--bg-panel);
     }
 
-    .cm-cell.tp { border-color: rgba(16, 185, 129, 0.42); background: rgba(16, 185, 129, 0.09); }
-    .cm-cell.fn { border-color: rgba(244, 63, 94, 0.42); background: rgba(244, 63, 94, 0.09); }
-    .cm-cell.fp { border-color: rgba(245, 158, 11, 0.42); background: rgba(245, 158, 11, 0.09); }
-    .cm-cell.tn { border-color: rgba(59, 130, 246, 0.35); background: rgba(59, 130, 246, 0.07); }
+    .cm-cell.tp { border-color: rgba(52, 211, 153, 0.36); background: rgba(52, 211, 153, 0.065); }
+    .cm-cell.fn { border-color: rgba(239, 68, 68, 0.38); background: rgba(239, 68, 68, 0.075); }
+    .cm-cell.fp { border-color: rgba(217, 119, 6, 0.4); background: rgba(217, 119, 6, 0.075); }
+    .cm-cell.tn { border-color: rgba(96, 165, 250, 0.32); background: rgba(96, 165, 250, 0.06); }
 
     .cm-head {
-      font-size: 11.5px;
+      font-family: var(--font-mono);
+      font-size: 11px;
       color: var(--text-muted);
       display: flex;
       justify-content: space-between;
@@ -1023,10 +1126,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     .cm-val {
       margin-top: 6px;
+      font-family: var(--font-mono);
       font-size: 22px;
       font-weight: 700;
       color: var(--text-primary);
-      font-variant-numeric: tabular-nums;
     }
 
     .cm-desc {
@@ -1035,28 +1138,33 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       color: var(--text-muted);
     }
 
-    /* Callout Notes */
+    /* ---------- Callout Notes ---------- */
     .note-box {
-      padding: 12px 14px;
-      border-radius: var(--radius-md);
-      background: rgba(15, 23, 42, 0.72);
-      border-left: 3px solid var(--cyan);
+      padding: 11px 14px;
+      border-radius: var(--radius-inner);
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--steel);
       color: var(--text-secondary);
-      font-size: 12.5px;
+      font-size: 12px;
       line-height: 1.6;
     }
 
-    .note-box.amber {
-      border-left-color: var(--amber);
-      background: rgba(245, 158, 11, 0.07);
+    .note-box.copper {
+      border-left-color: var(--copper);
+      background: rgba(217, 119, 6, 0.065);
     }
 
-    .note-box.emerald {
-      border-left-color: var(--emerald);
-      background: rgba(16, 185, 129, 0.07);
+    .note-box.sage {
+      border-left-color: var(--sage);
+      background: rgba(52, 211, 153, 0.06);
     }
 
-    /* Filter Toolbar for Alert Queue */
+    .note-box strong {
+      color: var(--text-primary);
+    }
+
+    /* ---------- Alert Queue Toolbar ---------- */
     .toolbar {
       display: flex;
       align-items: center;
@@ -1073,37 +1181,44 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     .input-ctrl, .select-ctrl {
-      background: #0B1120;
+      background: var(--bg-well);
       border: 1px solid var(--border-subtle);
       color: var(--text-primary);
-      border-radius: var(--radius-sm);
-      padding: 6px 10px;
-      font-size: 12.5px;
+      border-radius: var(--radius-xs);
+      padding: 5.5px 10px;
+      font-family: inherit;
+      font-size: 12px;
       outline: none;
       transition: border-color 0.15s ease;
     }
 
+    .input-ctrl::placeholder {
+      color: var(--text-subtle);
+    }
+
     .input-ctrl:focus, .select-ctrl:focus {
-      border-color: var(--cyan);
+      border-color: var(--copper);
     }
 
     .btn-outline {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 6px 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid rgba(6, 182, 212, 0.4);
-      background: rgba(6, 182, 212, 0.1);
-      color: #67E8F9;
-      font-size: 12.5px;
+      padding: 5.5px 12px;
+      border-radius: var(--radius-xs);
+      border: 1px solid rgba(217, 119, 6, 0.45);
+      background: rgba(217, 119, 6, 0.12);
+      color: var(--amber-soft);
+      font-family: inherit;
+      font-size: 12px;
       font-weight: 500;
       cursor: pointer;
-      transition: background 0.15s ease;
+      transition: background 0.14s ease, border-color 0.14s ease;
     }
 
     .btn-outline:hover {
-      background: rgba(6, 182, 212, 0.2);
+      background: rgba(217, 119, 6, 0.2);
+      border-color: var(--amber);
     }
 
     .pagination {
@@ -1123,10 +1238,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     .page-btn {
-      padding: 5px 10px;
-      border-radius: 6px;
+      padding: 4.5px 10px;
+      border-radius: var(--radius-xs);
       border: 1px solid var(--border-subtle);
-      background: #0B1120;
+      background: var(--bg-well);
       color: var(--text-secondary);
       font-size: 12px;
       cursor: pointer;
@@ -1138,11 +1253,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     .page-btn:not(:disabled):hover {
-      border-color: var(--cyan);
+      border-color: var(--copper);
       color: var(--text-primary);
     }
 
-    /* Score bar inside table */
     .score-bar-wrap {
       display: inline-flex;
       align-items: center;
@@ -1151,27 +1265,27 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     .score-bar-track {
-      width: 68px;
-      height: 6px;
-      border-radius: 999px;
-      background: #1E293B;
+      width: 72px;
+      height: 5px;
+      border-radius: 2px;
+      background: #2A2A32;
       overflow: hidden;
     }
 
     .score-bar-fill {
       height: 100%;
-      border-radius: 999px;
+      border-radius: 2px;
     }
 
-    /* Split timeline cards */
+    /* ---------- Split Timeline Cards ---------- */
     .split-card {
-      background: rgba(11, 17, 32, 0.72);
+      background: var(--bg-panel);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 15px 16px;
+      border-radius: var(--radius-inner);
+      padding: 14px 16px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
       position: relative;
       overflow: hidden;
     }
@@ -1182,10 +1296,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       top: 0;
       left: 0;
       right: 0;
-      height: 3px;
-      background: var(--seg-color, var(--blue));
+      height: 2px;
+      background: var(--seg-color, var(--steel));
     }
 
+    /* ---------- Limitations Grid ---------- */
     .limitation-list {
       list-style: none;
       display: grid;
@@ -1194,434 +1309,425 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     .limitation-item {
-      background: rgba(11, 17, 32, 0.65);
+      background: var(--bg-panel);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-inner);
       padding: 12px 14px;
-      font-size: 12.5px;
+      font-size: 12px;
       color: var(--text-secondary);
-      line-height: 1.55;
+      line-height: 1.58;
     }
 
     .limitation-item strong {
       display: block;
       color: var(--text-primary);
       margin-bottom: 4px;
-      font-size: 13px;
+      font-size: 12.5px;
     }
 
-    /* Responsive */
-    .sidebar-backdrop {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background: rgba(2, 6, 23, 0.68);
-      z-index: 35;
+    /* ---------- Footer ---------- */
+    .desk-footer {
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 14px 24px 28px;
+      border-top: 1px solid #222229;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-subtle);
     }
 
-    @media (max-width: 1340px) {
+    /* ---------- Responsive ---------- */
+    @media (max-width: 1320px) {
       .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .rail-meta { display: none; }
     }
 
     @media (max-width: 1080px) {
-      .grid-2, .grid-12, .grid-57, .grid-3, .limitation-list {
+      .grid-2, .grid-12, .grid-57, .grid-75, .grid-3, .limitation-list {
         grid-template-columns: 1fr;
       }
       .metric-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
-    @media (max-width: 900px) {
-      .sidebar {
-        transform: translateX(-100%);
-      }
-      .sidebar.open {
-        transform: translateX(0);
-      }
-      .sidebar-backdrop.open {
-        display: block;
-      }
-      .main-area {
-        margin-left: 0;
-      }
-      .menu-toggle {
-        display: inline-flex;
-      }
-      .topbar {
-        padding: 14px 16px;
-      }
-      .content-wrap {
-        padding: 16px 16px 32px;
-      }
-      .kpi-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
+    @media (max-width: 720px) {
+      .command-inner { padding: 0 14px; }
+      .workspace { padding: 14px 14px 32px; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metric-grid-4, .metric-grid-2 { grid-template-columns: 1fr; }
+      .brand-title { font-size: 14px; }
+      .nav-btn { padding: 10px 12px; font-size: 12.5px; }
     }
   </style>
 </head>
 <body>
-  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
-  <div class="app-shell">
-    <!-- Fixed Left Sidebar -->
-    <aside class="sidebar" id="sidebar">
-      <div class="brand-block">
-        <div class="brand-badge">
-          <span class="brand-dot"></span>
-          <span>OFFLINE RISK PORTAL</span>
+  <!-- Dual-Row Precision Command Bar (Full-Width, Zero Sidebar) -->
+  <header class="command-shell">
+    <div class="command-row-top">
+      <div class="command-inner masthead-bar">
+        <div class="brand-plate">
+          <div class="brand-emblem" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <path d="M9 12l2 2 4-4"/>
+            </svg>
+          </div>
+          <div class="brand-copy">
+            <div class="brand-kicker">
+              <span class="live-pip"></span>
+              <span>GRAPHITE &amp; COPPER RISK DESK</span>
+            </div>
+            <div class="brand-title">
+              RISK DESK<span class="brand-title-sep">·</span>ULB 交易反欺诈离线决策台
+            </div>
+          </div>
         </div>
-        <div class="brand-title">交易反欺诈识别与风险决策</div>
-        <div class="brand-subtitle">ULB 信用卡风控 · Apache ECharts 门户</div>
+        <div class="readout-strip" id="mastheadReadouts"></div>
+      </div>
+    </div>
+
+    <div class="command-row-nav">
+      <div class="command-inner tab-rail">
+        <nav class="nav-tabs" id="navList" role="tablist" aria-label="决策视图导航">
+          <button class="nav-btn active" data-view="overview" role="tab" aria-selected="true" type="button">
+            <span class="nav-idx">01</span>
+            <span>数据画像与风险概览</span>
+          </button>
+          <button class="nav-btn" data-view="models" role="tab" aria-selected="false" type="button">
+            <span class="nav-idx">02</span>
+            <span>模型评估与特征解释</span>
+          </button>
+          <button class="nav-btn" data-view="policy" role="tab" aria-selected="false" type="button">
+            <span class="nav-idx">03</span>
+            <span>双阈值决策与成本模拟</span>
+          </button>
+          <button class="nav-btn" data-view="monitoring" role="tab" aria-selected="false" type="button">
+            <span class="nav-idx">04</span>
+            <span>PSI 漂移监控与时间切分</span>
+          </button>
+        </nav>
+        <div class="rail-meta" id="railMeta"></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <div class="cdn-banner" id="cdnBanner"></div>
+
+    <div class="view-header">
+      <div>
+        <h1 class="page-title" id="viewTitle">数据画像与风险概览</h1>
+        <div class="page-desc" id="viewDesc">基于 ULB 信用卡交易汇总产物，展示全量规模、36 小时欺诈波动、金额结构及 PostgreSQL 数据质量</div>
+      </div>
+      <div class="view-meta-strip" id="viewMetaStrip"></div>
+    </div>
+
+    <!-- VIEW 1: 数据画像与风险概览 -->
+    <section class="view-section active" id="view-overview" style="margin-top:16px;">
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">训练集 36 小时交易量与欺诈率趋势</div>
+            <div class="card-subtitle" id="hourSubtitle"></div>
+          </div>
+          <span class="badge badge-copper">hour_profile.csv · 0–35h</span>
+        </div>
+        <div class="chart-box" id="chartHourProfile"></div>
       </div>
 
-      <div class="nav-label">决策视图导航</div>
-      <nav class="nav-list" id="navList">
-        <button class="nav-btn active" data-view="overview" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span class="nav-meta">
-            <span>数据画像与风险概览</span>
-            <span class="nav-sub">KPI · 36h 曲线 · 金额分箱 · PG 质量</span>
-          </span>
-        </button>
+      <div class="grid-12">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">金额区间正常 / 欺诈结构对照</div>
+              <div class="card-subtitle">训练段 192,974 笔按金额分箱对比类别内构成占比及绝对笔数</div>
+            </div>
+            <div class="seg-group" id="amountModeToggle">
+              <button class="seg-btn active" data-mode="share" type="button">类内占比 (%)</button>
+              <button class="seg-btn" data-mode="count" type="button">绝对笔数 (对数)</button>
+            </div>
+          </div>
+          <div class="chart-box" id="chartAmountDist"></div>
+          <div class="table-wrap" id="amountQuantileTable"></div>
+        </div>
 
-        <button class="nav-btn" data-view="models" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 4 3 5-7"/></svg>
-          <span class="nav-meta">
-            <span>模型评估与特征解释</span>
-            <span class="nav-sub">LR vs XGB · Top-15 · Bootstrap CI</span>
-          </span>
-        </button>
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">PostgreSQL 原生整行去重质量检查</div>
+              <div class="card-subtitle">全列 COPY FROM STDIN 导入事务级临时表（仅覆盖 0%–70% 训练集）</div>
+            </div>
+            <span class="badge badge-sage" id="pgBackendBadge">PostgreSQL</span>
+          </div>
+          <div class="metric-grid-2" id="pgQualityGrid"></div>
+          <div class="note-box" id="pgRuleNote"></div>
+          <div class="card-header" style="margin-top:2px;">
+            <div>
+              <div class="card-title" style="font-size:13.5px;">测试集风险评分区间概览</div>
+              <div class="card-subtitle">43,838 笔时间外测试样本按冻结阈值分段统计</div>
+            </div>
+          </div>
+          <div class="table-wrap" id="riskBandTable"></div>
+        </div>
+      </div>
+    </section>
 
-        <button class="nav-btn" data-view="policy" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
-          <span class="nav-meta">
-            <span>双阈值决策与成本模拟</span>
-            <span class="nav-sub">三层复盘 · 敏感性矩阵 · 157 工单</span>
-          </span>
-        </button>
+    <!-- VIEW 2: 模型评估与特征解释 -->
+    <section class="view-section" id="view-models" style="margin-top:16px;">
+      <div class="grid-12">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">逻辑回归 vs XGBoost 模型性能对照</div>
+              <div class="card-subtitle">验证集择优（PR-AUC / ROC-AUC）及训练去重前后测试集 PR-AUC 稳健性</div>
+            </div>
+            <span class="badge badge-copper">胜出模型：XGBoost</span>
+          </div>
+          <div class="chart-box" id="chartModelCompare"></div>
+        </div>
 
-        <button class="nav-btn" data-view="monitoring" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-          <span class="nav-meta">
-            <span>PSI 漂移监控与时间切分</span>
-            <span class="nav-sub">十分位 PSI · 0-70-85-100% · 局限</span>
-          </span>
-        </button>
-      </nav>
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">选定模型测试集混淆矩阵与核心指标</div>
+              <div class="card-subtitle" id="cmSubtitle"></div>
+            </div>
+            <span class="badge badge-steel">测试段 85%–100%</span>
+          </div>
+          <div class="cm-grid" id="confusionMatrixGrid"></div>
+          <div class="note-box copper" id="errorAnalysisNote"></div>
+        </div>
+      </div>
 
-      <div class="sidebar-footer" id="sidebarMeta"></div>
-    </aside>
-
-    <!-- Main Workspace -->
-    <div class="main-area">
-      <header class="topbar">
-        <div class="topbar-left">
-          <button class="menu-toggle" id="menuToggle" type="button" aria-label="展开导航">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-          </button>
+      <div class="card">
+        <div class="card-header">
           <div>
-            <h1 class="page-title" id="viewTitle">数据画像与风险概览</h1>
-            <div class="page-desc" id="viewDesc">基于 ULB 信用卡交易汇总产物，严格时间外切分与离线风险指标复盘</div>
+            <div class="card-title">模型指标完整明细表</div>
+            <div class="card-subtitle">按验证集 PR-AUC 冻结胜出模型后统一进入测试评估；逻辑回归作为对照模型仅记录排序指标</div>
           </div>
         </div>
-        <div class="topbar-pills" id="topbarPills"></div>
-      </header>
+        <div class="table-wrap" id="modelMetricsTable"></div>
+      </div>
 
-      <main class="content-wrap">
-        <div class="cdn-banner" id="cdnBanner"></div>
-
-        <!-- VIEW 1: 数据画像与风险概览 -->
-        <section class="view-section active" id="view-overview">
-          <div class="kpi-grid" id="kpiGrid"></div>
-
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">训练集 36 小时交易量与欺诈率趋势</div>
-                <div class="card-subtitle" id="hourSubtitle"></div>
-              </div>
-              <span class="badge badge-cyan">hour_profile.csv · 0–35h</span>
+      <div class="grid-75">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title" id="featureChartTitle">XGBoost 特征重要性 Top-15（平均分裂增益占比）</div>
+              <div class="card-subtitle" id="featureChartSub">按全部 29 维原始特征归一化；支持切换逻辑回归标准化系数对照</div>
             </div>
-            <div class="chart-box" id="chartHourProfile"></div>
-          </div>
-
-          <div class="grid-12">
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">金额区间正常 / 欺诈结构对照</div>
-                  <div class="card-subtitle">训练段 192,974 笔按金额分箱对比类别内构成占比及绝对笔数</div>
-                </div>
-                <div class="seg-group" id="amountModeToggle">
-                  <button class="seg-btn active" data-mode="share" type="button">类内占比 (%)</button>
-                  <button class="seg-btn" data-mode="count" type="button">绝对笔数 (对数)</button>
-                </div>
-              </div>
-              <div class="chart-box" id="chartAmountDist"></div>
-              <div class="table-wrap" id="amountQuantileTable"></div>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">PostgreSQL 原生整行去重质量检查</div>
-                  <div class="card-subtitle">全列 COPY FROM STDIN 导入事务级临时表（仅覆盖 0%–70% 训练集）</div>
-                </div>
-                <span class="badge badge-emerald" id="pgBackendBadge">PostgreSQL</span>
-              </div>
-              <div class="metric-grid-2" id="pgQualityGrid"></div>
-              <div class="note-box" id="pgRuleNote"></div>
-              <div class="card-header" style="margin-top:4px;">
-                <div>
-                  <div class="card-title" style="font-size:14px;">测试集风险评分区间概览</div>
-                  <div class="card-subtitle">43,838 笔时间外测试样本按冻结阈值分段统计</div>
-                </div>
-              </div>
-              <div class="table-wrap" id="riskBandTable"></div>
+            <div class="seg-group" id="featureModeToggle">
+              <button class="seg-btn active" data-mode="xgb" type="button">XGBoost Gain</button>
+              <button class="seg-btn" data-mode="lr" type="button">LR 标准化系数</button>
             </div>
           </div>
-        </section>
+          <div class="chart-box-tall" id="chartFeatureImportance"></div>
+          <div class="note-box">
+            <strong>匿名特征说明：</strong>V1–V28 为原始数据集经 PCA 降维脱敏后的匿名主成分，两类模型均高度依赖 V14、V4、V12 与 Amount，仅可解释统计排序贡献，不能直接映射为商户、设备或地域等具体业务字段。
+          </div>
+        </div>
 
-        <!-- VIEW 2: 模型评估与特征解释 -->
-        <section class="view-section" id="view-models">
-          <div class="grid-12">
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">逻辑回归 vs XGBoost 模型性能对照</div>
-                  <div class="card-subtitle">验证集择优（PR-AUC / ROC-AUC）及训练去重前后测试集 PR-AUC 稳健性</div>
-                </div>
-                <span class="badge badge-cyan">胜出模型：XGBoost</span>
-              </div>
-              <div class="chart-box" id="chartModelCompare"></div>
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">时间块 Bootstrap 95% 置信区间</div>
+              <div class="card-subtitle" id="bootstrapSubtitle"></div>
             </div>
+            <span class="badge badge-sage">500 次 · 600s 分块</span>
+          </div>
+          <div class="chart-box-md" id="chartBootstrapCI"></div>
+          <div class="metric-grid-2" id="bootstrapStatsGrid"></div>
+          <div class="note-box" style="margin-top:auto;">
+            <strong>重采样方法：</strong>按相对时间戳 <code>Time</code> 划分非重叠 600 秒时间块，等概率有放回抽取同数非空块，单类样本自动重抽。每轮冻结模型参数与双阈值并重新执行 2% 复核容量约束，取百分位数 95% 区间。
+          </div>
+        </div>
+      </div>
 
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">选定模型测试集混淆矩阵与核心指标</div>
-                  <div class="card-subtitle">冻结复核阈值 0.2313 作为告警线（含复核与拦截，43,838 笔）</div>
-                </div>
-                <span class="badge badge-blue">测试段 85%–100%</span>
-              </div>
-              <div class="cm-grid" id="confusionMatrixGrid"></div>
-              <div class="note-box amber" id="errorAnalysisNote"></div>
+      <!-- Full-width Dedup Sensitivity Card (ensures 工单 column never clips) -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">评估段去重敏感性对照（XGBoost 冻结双阈值）</div>
+            <div class="card-subtitle">段内按时间保留首笔，全字段含时间与标签，特征去重仅含 Amount 与 V1–V28；按去重后笔数重新执行 2% 容量约束</div>
+          </div>
+          <span class="badge badge-steel">训练剔除 705 行重复</span>
+        </div>
+        <div class="table-wrap" id="dedupEvalTable"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: 双阈值决策与成本模拟 -->
+    <section class="view-section" id="view-policy" style="margin-top:16px;">
+      <div class="metric-grid-4" id="policySummaryGrid"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">冻结策略三层动作流量与命中复盘</div>
+              <div class="card-subtitle">放行 / 复核 / 拦截的欺诈捕获数、命中率与相对全放行减损贡献</div>
+            </div>
+            <span class="badge badge-copper">测试集 43,838 笔</span>
+          </div>
+          <div class="chart-box" id="chartTierReview"></div>
+          <div class="table-wrap" id="tierDetailTable"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">模拟成本对比：全部放行 vs 冻结策略</div>
+              <div class="card-subtitle">对比验证集与测试集总成本，并拆解漏放欺诈、人工复核与预计误拦构成</div>
+            </div>
+            <span class="badge badge-sage" id="costDropBadge">测试降本 58.30%</span>
+          </div>
+          <div class="chart-box" id="chartCostCompare"></div>
+          <div class="note-box copper" id="policyCostNote"></div>
+        </div>
+      </div>
+
+      <div class="grid-12">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">成本参数 3×3 敏感性矩阵</div>
+              <div class="card-subtitle">欺诈损失倍数 (0.5× / 1.0× / 2.0×) × 单笔误拦成本 (3 / 6 / 12) 验证重搜并冻结测试</div>
+            </div>
+            <div class="seg-group" id="sensModeToggle">
+              <button class="seg-btn active" data-mode="reduction" type="button">成本降幅 (%)</button>
+              <button class="seg-btn" data-mode="cost" type="button">测试模拟成本</button>
             </div>
           </div>
+          <div class="chart-box" id="chartSensitivity"></div>
+        </div>
 
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">模型指标完整明细表</div>
-                <div class="card-subtitle">按验证集 PR-AUC 冻结胜出模型后统一进入测试评估；逻辑回归作为对照模型仅记录排序指标</div>
-              </div>
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">大额漏放案例 Top-10</div>
+              <div class="card-subtitle" id="missedCaseSubtitle"></div>
             </div>
-            <div class="table-wrap" id="modelMetricsTable"></div>
+            <span class="badge badge-crimson">漏判 12 笔</span>
           </div>
+          <div class="table-wrap" id="missedCasesTable"></div>
+        </div>
+      </div>
 
-          <div class="grid-12">
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title" id="featureChartTitle">XGBoost 特征重要性 Top-15（平均分裂增益占比）</div>
-                  <div class="card-subtitle" id="featureChartSub">按全部 29 维原始特征归一化；支持切换逻辑回归标准化系数对照</div>
-                </div>
-                <div class="seg-group" id="featureModeToggle">
-                  <button class="seg-btn active" data-mode="xgb" type="button">XGBoost Gain</button>
-                  <button class="seg-btn" data-mode="lr" type="button">LR 标准化系数</button>
-                </div>
-              </div>
-              <div class="chart-box-tall" id="chartFeatureImportance"></div>
-              <div class="note-box">
-                <strong>匿名特征说明：</strong>V1–V28 为原始数据集经 PCA 降维脱敏后的匿名主成分，两类模型均高度依赖 V14、V4、V12 与 Amount，仅可解释统计排序贡献，不能直接映射为商户、设备或地域等具体业务字段。
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">时间块 Bootstrap 95% 置信区间</div>
-                  <div class="card-subtitle" id="bootstrapSubtitle"></div>
-                </div>
-                <span class="badge badge-emerald">500 次 · 600s 分块</span>
-              </div>
-              <div class="chart-box-sm" id="chartBootstrapCI"></div>
-              <div class="metric-grid-2" id="bootstrapStatsGrid"></div>
-              <div class="card-header" style="margin-top:4px;">
-                <div>
-                  <div class="card-title" style="font-size:14px;">评估段去重敏感性对照（XGBoost 冻结双阈值）</div>
-                  <div class="card-subtitle">段内按时间保留首笔，按去重后笔数重新执行 2% 容量约束</div>
-                </div>
-              </div>
-              <div class="table-wrap" id="dedupEvalTable"></div>
-            </div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">离线预警工单队列检索（alert_queue.csv）</div>
+            <div class="card-subtitle">共 157 条高风险工单（拦截 50 条 + 复核 107 条），按动作优先级与风险评分降序排列</div>
           </div>
-        </section>
-
-        <!-- VIEW 3: 双阈值决策与成本模拟 -->
-        <section class="view-section" id="view-policy">
-          <div class="metric-grid-4" id="policySummaryGrid"></div>
-
-          <div class="grid-2">
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">冻结策略三层动作流量与命中复盘</div>
-                  <div class="card-subtitle">放行 / 复核 / 拦截的欺诈捕获数、命中率与相对全放行减损贡献</div>
-                </div>
-                <span class="badge badge-cyan">测试集 43,838 笔</span>
-              </div>
-              <div class="chart-box" id="chartTierReview"></div>
-              <div class="table-wrap" id="tierDetailTable"></div>
+          <button class="btn-outline" id="exportQueueBtn" type="button">导出筛选 CSV</button>
+        </div>
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="seg-group" id="queueActionFilter">
+              <button class="seg-btn active" data-action="ALL" type="button">全部 (157)</button>
+              <button class="seg-btn" data-action="拦截" type="button">拦截 (50)</button>
+              <button class="seg-btn" data-action="复核" type="button">复核 (107)</button>
             </div>
-
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">模拟成本对比：全部放行 vs 冻结策略</div>
-                  <div class="card-subtitle">对比验证集与测试集总成本，并拆解漏放欺诈、人工复核与预计误拦构成</div>
-                </div>
-                <span class="badge badge-emerald">测试降本 58.30%</span>
-              </div>
-              <div class="chart-box" id="chartCostCompare"></div>
-              <div class="note-box amber" id="policyCostNote"></div>
-            </div>
+            <input class="input-ctrl" id="queueSearch" type="text" placeholder="搜索序号 / 时间戳 / 金额..." style="width:205px;" />
+            <select class="select-ctrl" id="queueSort">
+              <option value="rank">排序：默认优先级</option>
+              <option value="score_desc">排序：风险评分降序</option>
+              <option value="amount_desc">排序：交易金额降序</option>
+              <option value="time_asc">排序：相对时间升序</option>
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);">
+              <span>最低金额</span>
+              <input class="input-ctrl num" id="queueMinAmt" type="number" min="0" step="10" placeholder="0" style="width:84px;" />
+            </label>
           </div>
+          <div class="num" id="queueMatchStats" style="font-size:12px;color:var(--text-muted);"></div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="num">优先级</th>
+                <th>处置动作</th>
+                <th class="num">相对时间 (s)</th>
+                <th class="num">交易金额</th>
+                <th class="num">风险评分</th>
+              </tr>
+            </thead>
+            <tbody id="queueTableBody"></tbody>
+          </table>
+        </div>
+        <div class="pagination">
+          <span id="queuePageInfo"></span>
+          <div class="page-btns">
+            <button class="page-btn" id="queuePrevBtn" type="button">上一页</button>
+            <button class="page-btn" id="queueNextBtn" type="button">下一页</button>
+          </div>
+        </div>
+      </div>
+    </section>
 
-          <div class="grid-12">
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">成本参数 3×3 敏感性矩阵</div>
-                  <div class="card-subtitle">欺诈损失倍数 (0.5× / 1.0× / 2.0×) × 单笔误拦成本 (3 / 6 / 12) 验证重搜并冻结测试</div>
-                </div>
-                <div class="seg-group" id="sensModeToggle">
-                  <button class="seg-btn active" data-mode="reduction" type="button">成本降幅 (%)</button>
-                  <button class="seg-btn" data-mode="cost" type="button">测试模拟成本</button>
-                </div>
-              </div>
-              <div class="chart-box" id="chartSensitivity"></div>
+    <!-- VIEW 4: PSI 漂移监控与时间切分 -->
+    <section class="view-section" id="view-monitoring" style="margin-top:16px;">
+      <div class="grid-57">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">评分分布 PSI 总体对照与告警线</div>
+              <div class="card-subtitle">主口径：验证集 vs 测试集（样本外）；参考线 0.10 轻微漂移 / 0.25 显著漂移</div>
             </div>
+            <span class="badge badge-sage" id="psiStatusBadge">稳定</span>
+          </div>
+          <div class="chart-box" id="chartPsiOverview"></div>
+          <div class="note-box sage" id="psiExplainNote"></div>
+        </div>
 
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">大额漏放案例 Top-10</div>
-                  <div class="card-subtitle" id="missedCaseSubtitle"></div>
-                </div>
-                <span class="badge badge-coral">漏判 12 笔</span>
-              </div>
-              <div class="table-wrap" id="missedCasesTable"></div>
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">十分位分箱占比与单箱 PSI 贡献</div>
+              <div class="card-subtitle" id="psiBinSubtitle"></div>
+            </div>
+            <div class="seg-group" id="psiModeToggle">
+              <button class="seg-btn active" data-mode="val_vs_test" type="button">验证 vs 测试 (0.0076)</button>
+              <button class="seg-btn" data-mode="train_vs_test" type="button">训练 vs 测试 (0.0950)</button>
             </div>
           </div>
+          <div class="chart-box" id="chartPsiBins"></div>
+        </div>
+      </div>
 
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">离线预警工单队列检索（alert_queue.csv）</div>
-                <div class="card-subtitle">共 157 条高风险工单（拦截 50 条 + 复核 107 条），按动作优先级与风险评分降序排列</div>
-              </div>
-              <button class="btn-outline" id="exportQueueBtn" type="button">导出筛选 CSV</button>
-            </div>
-            <div class="toolbar">
-              <div class="toolbar-left">
-                <div class="seg-group" id="queueActionFilter">
-                  <button class="seg-btn active" data-action="ALL" type="button">全部 (157)</button>
-                  <button class="seg-btn" data-action="拦截" type="button">拦截 (50)</button>
-                  <button class="seg-btn" data-action="复核" type="button">复核 (107)</button>
-                </div>
-                <input class="input-ctrl" id="queueSearch" type="text" placeholder="搜索序号 / 时间戳 / 金额..." style="width:200px;" />
-                <select class="select-ctrl" id="queueSort">
-                  <option value="rank">排序：默认优先级</option>
-                  <option value="score_desc">排序：风险评分降序</option>
-                  <option value="amount_desc">排序：交易金额降序</option>
-                  <option value="time_asc">排序：相对时间升序</option>
-                </select>
-                <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);">
-                  <span>最低金额</span>
-                  <input class="input-ctrl num" id="queueMinAmt" type="number" min="0" step="10" placeholder="0" style="width:82px;" />
-                </label>
-              </div>
-              <div class="num" id="queueMatchStats" style="font-size:12px;color:var(--text-muted);"></div>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th class="num">优先级</th>
-                    <th>处置动作</th>
-                    <th class="num">相对时间 (s)</th>
-                    <th class="num">交易金额</th>
-                    <th class="num">风险评分</th>
-                  </tr>
-                </thead>
-                <tbody id="queueTableBody"></tbody>
-              </table>
-            </div>
-            <div class="pagination">
-              <span id="queuePageInfo"></span>
-              <div class="page-btns">
-                <button class="page-btn" id="queuePrevBtn" type="button">上一页</button>
-                <button class="page-btn" id="queueNextBtn" type="button">下一页</button>
-              </div>
-            </div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">时间外三段切分结构（0–70% / 70–85% / 85–100%）</div>
+            <div class="card-subtitle">按唯一 Time 升序切分，强制同一秒全部记录归入同一数据段，杜绝时间穿越泄漏</div>
           </div>
-        </section>
+          <span class="badge badge-steel">同秒不拆 · 跨度 172,792s</span>
+        </div>
+        <div class="grid-3" id="splitCardsGrid"></div>
+        <div class="chart-box-sm" id="chartSplitProfile"></div>
+      </div>
 
-        <!-- VIEW 4: PSI 漂移监控与时间切分 -->
-        <section class="view-section" id="view-monitoring">
-          <div class="grid-57">
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">评分分布 PSI 总体对照与告警线</div>
-                  <div class="card-subtitle">主口径：验证集 vs 测试集（样本外）；参考线 0.10 轻微漂移 / 0.25 显著漂移</div>
-                </div>
-                <span class="badge badge-emerald" id="psiStatusBadge">稳定</span>
-              </div>
-              <div class="chart-box" id="chartPsiOverview"></div>
-              <div class="note-box emerald" id="psiExplainNote"></div>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <div class="card-title">十分位分箱占比与单箱 PSI 贡献</div>
-                  <div class="card-subtitle" id="psiBinSubtitle"></div>
-                </div>
-                <div class="seg-group" id="psiModeToggle">
-                  <button class="seg-btn active" data-mode="val_vs_test" type="button">验证 vs 测试 (0.0076)</button>
-                  <button class="seg-btn" data-mode="train_vs_test" type="button">训练 vs 测试 (0.0950)</button>
-                </div>
-              </div>
-              <div class="chart-box" id="chartPsiBins"></div>
-            </div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">方法论口径与已知局限说明</div>
+            <div class="card-subtitle">严格界定离线回测与线上实时风控边界，便于审阅模型与策略适用范围</div>
           </div>
+          <span class="badge badge-copper">审慎披露</span>
+        </div>
+        <ul class="limitation-list" id="limitationsList"></ul>
+      </div>
+    </section>
+  </main>
 
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">时间外三段切分结构（0–70% / 70–85% / 85–100%）</div>
-                <div class="card-subtitle">按唯一 Time 升序切分，强制同一秒全部记录归入同一数据段，杜绝时间穿越泄漏</div>
-              </div>
-              <span class="badge badge-blue">同秒不拆 · 跨度 172,792s</span>
-            </div>
-            <div class="grid-3" id="splitCardsGrid"></div>
-            <div class="chart-box-sm" id="chartSplitProfile"></div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">方法论口径与已知局限说明</div>
-                <div class="card-subtitle">严格界定离线回测与线上实时风控边界，便于审阅模型与策略适用范围</div>
-              </div>
-              <span class="badge badge-amber">审慎披露</span>
-            </div>
-            <ul class="limitation-list" id="limitationsList"></ul>
-          </div>
-        </section>
-      </main>
-    </div>
-  </div>
+  <footer class="desk-footer" id="deskFooter"></footer>
 
   <script id="portal-data" type="application/json">__PORTAL_DATA__</script>
   <script>
@@ -1631,19 +1737,27 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       var DATA = JSON.parse(document.getElementById("portal-data").textContent);
 
       var COLORS = {
-        bg: "#0B1120",
-        card: "#111827",
-        border: "#1E293B",
-        gridLine: "rgba(148, 163, 184, 0.14)",
-        axisLine: "#334155",
-        text: "#F8FAFC",
-        textSec: "#CBD5E1",
-        textMuted: "#94A3B8",
-        cyan: "#06B6D4",
-        blue: "#3B82F6",
-        emerald: "#10B981",
+        canvas: "#111114",
+        masthead: "#0E0E11",
+        card: "#18181D",
+        panel: "#1F1F26",
+        border: "#2A2A32",
+        gridLine: "rgba(161, 161, 170, 0.12)",
+        axisLine: "#3F3F46",
+        text: "#F4F4F5",
+        textSec: "#D4D4D8",
+        textMuted: "#A1A1AA",
+        copper: "#D97706",
         amber: "#F59E0B",
-        coral: "#F43F5E"
+        amberSoft: "#FCD34D",
+        steel: "#60A5FA",
+        steelDeep: "#3B82F6",
+        crimson: "#EF4444",
+        crimsonSoft: "#FCA5A5",
+        sage: "#34D399",
+        sageSoft: "#6EE7B7",
+        grayBar: "#52525B",
+        grayBarSoft: "#71717A"
       };
 
       var VIEW_META = {
@@ -1716,10 +1830,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         return {
           trigger: trigger || "axis",
           confine: true,
-          backgroundColor: "rgba(7, 13, 25, 0.96)",
-          borderColor: "#334155",
+          backgroundColor: "rgba(14, 14, 17, 0.97)",
+          borderColor: "#3F3F46",
           borderWidth: 1,
-          padding: [10, 14],
+          padding: [9, 13],
+          extraCssText: "box-shadow:0 8px 24px rgba(0,0,0,0.48);border-radius:6px;",
           textStyle: {
             color: COLORS.text,
             fontSize: 12,
@@ -1730,14 +1845,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       function baseLegend(extra) {
         var cfg = {
-          bottom: 6,
+          bottom: 4,
           left: "center",
-          itemWidth: 14,
+          itemWidth: 12,
           itemHeight: 8,
           itemGap: 18,
           textStyle: {
             color: COLORS.textSec,
-            fontSize: 12
+            fontSize: 11.5
           }
         };
         if (extra) {
@@ -1769,26 +1884,39 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         });
       }
 
-      /* ---------- Static DOM Population ---------- */
+      /* ---------- Top Command Chrome ---------- */
       function renderChrome() {
         var m = DATA.meta;
         var pol = DATA.policy;
+        var sq = DATA.overview.sql_quality;
         var genDate = m.generated_at ? m.generated_at.slice(0, 10) : "—";
+        var pgShort = sq.backend === "PostgreSQL" ? "PG 原生整行去重" : (sq.backend + " 原生整行去重");
 
-        document.getElementById("sidebarMeta").innerHTML = [
-          '<div class="sidebar-footer-row"><span>数据来源</span><span class="sidebar-footer-val">' + escapeHtml(m.source) + "</span></div>",
-          '<div class="sidebar-footer-row"><span>主选模型</span><span class="sidebar-footer-val">' + escapeHtml(m.selected_model) + " (" + m.trees + " trees)</span></div>",
-          '<div class="sidebar-footer-row"><span>生成日期</span><span class="sidebar-footer-val">' + escapeHtml(genDate) + "</span></div>",
-          '<div class="sidebar-footer-row"><span>数据指纹</span><span class="sidebar-footer-val">' + escapeHtml(m.data_sha256_prefix) + "</span></div>"
+        document.getElementById("mastheadReadouts").innerHTML = [
+          '<span class="readout-chip copper"><span class="dot" style="background:' + COLORS.amber + ';"></span>复核阈值 <strong>' + fmtFixed(pol.val_policy.review_threshold, 4) + "</strong></span>",
+          '<span class="readout-chip crimson"><span class="dot" style="background:' + COLORS.crimson + ';"></span>拦截阈值 <strong>' + fmtFixed(pol.val_policy.block_threshold, 4) + "</strong></span>",
+          '<span class="readout-chip sage"><span class="dot" style="background:' + COLORS.sage + ';"></span>PSI <strong>' + fmtFixed(DATA.monitoring.val_vs_test.psi, 4) + "</strong></span>",
+          '<span class="readout-chip steel"><span class="dot" style="background:' + COLORS.steel + ';"></span><strong>' + escapeHtml(pgShort) + "</strong></span>"
         ].join("");
 
-        document.getElementById("topbarPills").innerHTML = [
-          '<span class="status-pill"><span class="dot-amber"></span>复核阈值 <strong>' + fmtFixed(pol.val_policy.review_threshold, 4) + "</strong></span>",
-          '<span class="status-pill"><span class="dot-coral"></span>拦截阈值 <strong>' + fmtFixed(pol.val_policy.block_threshold, 4) + "</strong></span>",
-          '<span class="status-pill"><span class="dot-emerald"></span>PSI <strong>' + fmtFixed(DATA.monitoring.val_vs_test.psi, 4) + "</strong></span>"
+        document.getElementById("railMeta").innerHTML = [
+          "<span>MODEL <strong>" + escapeHtml(m.selected_model) + " · " + m.trees + "T</strong></span>",
+          "<span>SHA256 <strong>" + escapeHtml(m.data_sha256_prefix) + "</strong></span>"
+        ].join("");
+
+        document.getElementById("viewMetaStrip").innerHTML = [
+          '<span class="meta-tag">数据源 <strong>' + escapeHtml(m.source) + "</strong></span>",
+          '<span class="meta-tag">生成日期 <strong>' + escapeHtml(genDate) + "</strong></span>",
+          '<span class="meta-tag">指纹 <strong>' + escapeHtml(m.data_sha256_prefix) + "</strong></span>"
+        ].join("");
+
+        document.getElementById("deskFooter").innerHTML = [
+          "<span>RISK DESK · " + escapeHtml(m.source) + " · 离线汇总产物静态门户（不含逐笔明细）</span>",
+          "<span>" + escapeHtml(m.selected_model) + " (" + m.trees + " trees, seed=" + m.seed + ") · 生成日期 " + escapeHtml(genDate) + " · SHA256 " + escapeHtml(m.data_sha256_prefix) + "</span>"
         ].join("");
       }
 
+      /* ---------- View 1 DOM ---------- */
       function renderOverviewDom() {
         var ov = DATA.overview;
         var tm = DATA.models.test_metrics;
@@ -1802,42 +1930,42 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           {
             label: "全量交易笔数",
             tag: "48h 跨度",
-            color: COLORS.blue,
+            color: COLORS.steel,
             value: fmtInt(ov.total_tx),
             sub: "训练集 " + fmtInt(ov.sql_quality.train_tx) + " · 缺失值 " + fmtInt(ov.sql_quality.missing_total)
           },
           {
             label: "欺诈交易笔数",
             tag: fmtPct(fraudRatio, 3),
-            color: COLORS.coral,
+            color: COLORS.crimson,
             value: fmtInt(ov.total_fraud),
             sub: "训练 " + ov.splits[0].fraud + " / 验证 " + ov.splits[1].fraud + " / 测试 " + ov.splits[2].fraud
           },
           {
             label: "测试平均精确率 AP",
             tag: "XGBoost",
-            color: COLORS.cyan,
+            color: COLORS.copper,
             value: fmtFixed(tm.ap, 4),
             sub: "95% CI [" + fmtFixed(bs.pr_auc_ci[0], 4) + ", " + fmtFixed(bs.pr_auc_ci[1], 4) + "]"
           },
           {
             label: "测试 ROC-AUC",
             tag: "时间外",
-            color: COLORS.blue,
+            color: COLORS.steel,
             value: fmtFixed(tm.roc_auc, 4),
             sub: "测试集 " + fmtInt(ov.splits[2].count) + " 笔（同秒不拆）"
           },
           {
             label: "模拟成本降幅",
             tag: "离线假设",
-            color: COLORS.emerald,
+            color: COLORS.sage,
             value: fmtPct(costDrop, 2),
             sub: fmtFixed(tc.baseline_cost, 2) + " → " + fmtFixed(tc.cost, 2) + "（CI " + fmtPct(bs.cost_reduction_ci[0], 1) + "–" + fmtPct(bs.cost_reduction_ci[1], 1) + "）"
           },
           {
             label: "样本外评分 PSI",
             tag: DATA.monitoring.val_vs_test.status,
-            color: COLORS.emerald,
+            color: COLORS.sage,
             value: fmtFixed(psi, 4),
             sub: "验证 vs 测试（< 0.10 稳定）；训练对照 " + fmtFixed(DATA.monitoring.train_vs_test.psi, 4)
           }
@@ -1859,9 +1987,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           "覆盖第 0–35 相对小时共 " + fmtInt(sumHourTx) + " 笔；第 " + hr["末小时"] + " 末小时仅覆盖 " +
           fmtInt(hr["末小时覆盖秒数"]) + " 秒（不足 30 分钟），已按画像口径剔除";
 
-        // Amount quantile table
         var qRows = ov.amount_quantiles.map(function (q) {
-          var badge = q.label === "欺诈" ? '<span class="badge badge-coral">欺诈</span>' : '<span class="badge badge-blue">正常</span>';
+          var badge = q.label === "欺诈" ? '<span class="badge badge-crimson">欺诈</span>' : '<span class="badge badge-steel">正常</span>';
           return (
             "<tr>" +
               "<td>" + badge + "</td>" +
@@ -1875,10 +2002,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           );
         }).join("");
         document.getElementById("amountQuantileTable").innerHTML =
-          "<table><thead><tr><th>标签</th><th class=\"num\">笔数</th><th class=\"num\">均值</th><th class=\"num\">P25</th><th class=\"num\">中位数</th><th class=\"num\">P75</th><th class=\"num\">P90</th></tr></thead><tbody>" +
+          '<table><thead><tr><th>标签</th><th class="num">笔数</th><th class="num">均值</th><th class="num">P25</th><th class="num">中位数</th><th class="num">P75</th><th class="num">P90</th></tr></thead><tbody>' +
           qRows + "</tbody></table>";
 
-        // PG Quality grid
         var sq = ov.sql_quality;
         document.getElementById("pgBackendBadge").textContent = sq.backend + " · 整行去重";
         var pgCards = [
@@ -1916,9 +2042,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         document.getElementById("pgRuleNote").innerHTML =
           "<strong>执行口径：</strong>通过 PostgreSQL <code>COPY FROM STDIN</code> 导入事务级临时表（提交后自动销毁），使用 <code>COUNT(*) FILTER (WHERE ...)</code> 与原生整行 <code>GROUP BY t</code> 精确校验重复与缺失，杜绝验证/测试段信息泄漏。";
 
-        // Risk band table
         var rbRows = ov.risk_bands.map(function (b) {
-          var cls = b.action === "拦截" ? "badge-coral" : (b.action === "复核" ? "badge-amber" : "badge-emerald");
+          var cls = b.action === "拦截" ? "badge-crimson" : (b.action === "复核" ? "badge-copper" : "badge-sage");
           return (
             "<tr>" +
               '<td class="mono">' + escapeHtml(b.band) + "</td>" +
@@ -1929,15 +2054,20 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           );
         }).join("");
         document.getElementById("riskBandTable").innerHTML =
-          "<table><thead><tr><th>风险评分区间</th><th>处置动作</th><th class=\"num\">笔数</th><th class=\"num\">测试占比</th></tr></thead><tbody>" +
+          '<table><thead><tr><th>风险评分区间</th><th>处置动作</th><th class="num">笔数</th><th class="num">测试占比</th></tr></thead><tbody>' +
           rbRows + "</tbody></table>";
       }
 
+      /* ---------- View 2 DOM ---------- */
       function renderModelsDom() {
         var md = DATA.models;
         var tm = md.test_metrics;
         var ea = md.error_analysis;
         var bs = md.bootstrap;
+
+        document.getElementById("cmSubtitle").textContent =
+          "冻结复核阈值 " + fmtFixed(DATA.policy.val_policy.review_threshold, 4) +
+          " 作为告警线（含复核与拦截，" + fmtInt(DATA.overview.splits[2].count) + " 笔）";
 
         var cmCells = [
           { cls: "tp", code: "TP · 真阳性", val: fmtInt(tm.tp), desc: "命中欺诈（召回率 " + fmtPct(tm.recall, 2) + "）" },
@@ -1960,7 +2090,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           "</strong>，其中金额最大的前 3 笔（1,096.99 / 634.30 / 357.95）占比高达 <strong>" + fmtPct(ea.top3_loss_share, 2) +
           "</strong>；115 笔误报工单涉及交易金额合计 " + fmtFixed(ea.fp_amount_sum, 2) + "。";
 
-        // Full model metrics table
         var dedupMap = {};
         md.dedup.model_compare.forEach(function (item) {
           dedupMap[item.model] = item;
@@ -1986,16 +2115,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         }).join("");
 
         document.getElementById("modelMetricsTable").innerHTML =
-          "<table><thead><tr>" +
-          "<th>模型</th><th class=\"num\">验证 PR-AUC</th><th class=\"num\">验证 ROC-AUC</th>" +
-          "<th class=\"num\">测试 AP / PR-AUC</th><th class=\"num\">训练去重测试变化</th>" +
-          "<th class=\"num\">测试 ROC-AUC</th><th class=\"num\">测试 Precision</th>" +
-          "<th class=\"num\">测试 Recall</th><th class=\"num\">测试 F1</th>" +
+          '<table><thead><tr>' +
+          '<th>模型</th><th class="num">验证 PR-AUC</th><th class="num">验证 ROC-AUC</th>' +
+          '<th class="num">测试 AP / PR-AUC</th><th class="num">训练去重测试变化</th>' +
+          '<th class="num">测试 ROC-AUC</th><th class="num">测试 Precision</th>' +
+          '<th class="num">测试 Recall</th><th class="num">测试 F1</th>' +
           "</tr></thead><tbody>" + modelRows + "</tbody></table>";
 
         document.getElementById("bootstrapSubtitle").textContent =
-          bs.method + "：" + bs.n_resamples + " 次重采样 · " + bs.block_seconds + "s 时间块（" +
-          bs.non_empty_blocks + " 个非空块）· 每轮复核上限 " + fmtPct(bs.review_capacity, 0);
+          bs.method + "：" + bs.n_resamples + " 次 · " + bs.block_seconds + "s 分块（" +
+          bs.non_empty_blocks + " 个非空块）· 复核上限 " + fmtPct(bs.review_capacity, 0);
 
         document.getElementById("bootstrapStatsGrid").innerHTML = [
           {
@@ -2012,39 +2141,53 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           return (
             '<div class="mini-stat">' +
               '<div class="mini-stat-label">' + escapeHtml(c.label) + "</div>" +
-              '<div class="mini-stat-val" style="font-size:15px;">' + escapeHtml(c.val) + "</div>" +
+              '<div class="mini-stat-val" style="font-size:14.5px;">' + escapeHtml(c.val) + "</div>" +
               '<div class="mini-stat-note">' + escapeHtml(c.note) + "</div>" +
             "</div>"
           );
         }).join("");
 
+        /* Full-width Dedup Sensitivity Table with unclipped 工单 & 误报工单 columns */
         var evalRows = []
           .concat(md.dedup.val_eval.map(function (r) { return Object.assign({ seg: "验证集" }, r); }))
           .concat(md.dedup.test_eval.map(function (r) { return Object.assign({ seg: "测试集" }, r); }))
           .map(function (r) {
+            var segBadge = r.seg === "测试集"
+              ? '<span class="badge badge-sage">测试集</span>'
+              : '<span class="badge badge-steel">验证集</span>';
+            var isOrig = r.mode === "原始";
             return (
-              "<tr>" +
-                "<td>" + escapeHtml(r.seg) + "</td>" +
-                "<td>" + escapeHtml(r.mode) + "</td>" +
+              '<tr class="' + (isOrig ? "row-highlight" : "") + '">' +
+                "<td>" + segBadge + "</td>" +
+                "<td><strong>" + escapeHtml(r.mode) + "</strong></td>" +
                 '<td class="num">' + fmtInt(r.removed) + "</td>" +
+                '<td class="num">' + fmtInt(r.count) + "</td>" +
+                '<td class="num">' + fmtInt(r.fraud) + "</td>" +
                 '<td class="num">' + fmtFixed(r.pr_auc, 4) + "</td>" +
                 '<td class="num">' + fmtFixed(r.cost, 2) + "</td>" +
-                '<td class="num">' + fmtInt(r.alerts) + " (" + fmtInt(r.fp_alerts) + ")</td>" +
+                '<td class="num" style="color:var(--text-primary);font-weight:600;">' + fmtInt(r.alerts) + "</td>" +
+                '<td class="num">' + fmtInt(r.fp_alerts) + "</td>" +
               "</tr>"
             );
           }).join("");
 
         document.getElementById("dedupEvalTable").innerHTML =
-          "<table><thead><tr><th>数据段</th><th>去重口径</th><th class=\"num\">剔除笔数</th><th class=\"num\">PR-AUC</th><th class=\"num\">模拟成本</th><th class=\"num\">工单 (误报)</th></tr></thead><tbody>" +
-          evalRows + "</tbody></table>";
+          '<table><thead><tr>' +
+          '<th>数据段</th><th>去重口径</th><th class="num">剔除笔数</th><th class="num">评估笔数</th>' +
+          '<th class="num">欺诈笔数</th><th class="num">PR-AUC</th><th class="num">模拟成本</th>' +
+          '<th class="num">工单笔数</th><th class="num">误报工单</th>' +
+          "</tr></thead><tbody>" + evalRows + "</tbody></table>";
       }
 
+      /* ---------- View 3 DOM ---------- */
       function renderPolicyDom() {
         var pol = DATA.policy;
         var vp = pol.val_policy;
         var tc = pol.test_cost;
         var asmp = pol.assumptions;
         var capUsage = tc.review_rate / asmp.review_capacity;
+
+        document.getElementById("costDropBadge").textContent = "测试降本 " + fmtPct(-tc.cost_change, 2);
 
         var summaryCards = [
           {
@@ -2055,7 +2198,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           {
             label: "测试集复核容量占用",
             val: fmtPct(tc.review_rate, 3),
-            note: "107 笔复核 · 占 2.00% 上限的 " + fmtPct(capUsage, 1) + "（未超容）"
+            note: fmtInt(tc.review_count) + " 笔复核 · 占 2.00% 上限的 " + fmtPct(capUsage, 1) + "（未超容）"
           },
           {
             label: "测试冻结策略模拟成本",
@@ -2073,7 +2216,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           return (
             '<div class="mini-stat">' +
               '<div class="mini-stat-label">' + escapeHtml(c.label) + "</div>" +
-              '<div class="mini-stat-val" style="font-size:17px;">' + escapeHtml(c.val) + "</div>" +
+              '<div class="mini-stat-val" style="font-size:16.5px;">' + escapeHtml(c.val) + "</div>" +
               '<div class="mini-stat-note">' + escapeHtml(c.note) + "</div>" +
             "</div>"
           );
@@ -2081,8 +2224,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         var totalTest = DATA.overview.splits[2].count;
         var tierRows = pol.tiers.map(function (t) {
-          var cls = t.action === "拦截" ? "badge-coral" : (t.action === "复核" ? "badge-amber" : "badge-emerald");
-          var contribStyle = t.saving_contrib > 0 ? "color:#6EE7B7;font-weight:600;" : (t.saving_contrib < 0 ? "color:#FDA4AF;font-weight:600;" : "");
+          var cls = t.action === "拦截" ? "badge-crimson" : (t.action === "复核" ? "badge-copper" : "badge-sage");
+          var contribStyle = t.saving_contrib > 0
+            ? "color:#6EE7B7;font-weight:600;"
+            : (t.saving_contrib < 0 ? "color:#FCA5A5;font-weight:600;" : "");
           return (
             "<tr>" +
               '<td><span class="badge ' + cls + '">' + escapeHtml(t.action) + "</span></td>" +
@@ -2096,7 +2241,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         }).join("");
 
         document.getElementById("tierDetailTable").innerHTML =
-          "<table><thead><tr><th>处置动作</th><th class=\"num\">笔数 (占比)</th><th class=\"num\">实际欺诈</th><th class=\"num\">命中率</th><th class=\"num\">分层成本</th><th class=\"num\">减损贡献</th></tr></thead><tbody>" +
+          '<table><thead><tr><th>处置动作</th><th class="num">笔数 (占比)</th><th class="num">实际欺诈</th><th class="num">命中率</th><th class="num">分层成本</th><th class="num">减损贡献</th></tr></thead><tbody>' +
           tierRows + "</tbody></table>";
 
         var blockTier = pol.tiers.find(function (t) { return t.action === "拦截"; });
@@ -2109,7 +2254,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           "</strong>）贡献核心收益；复核层 " + fmtInt(revTier.count) + " 笔仅捕获 " + fmtInt(revTier.actual_fraud) +
           " 笔欺诈，叠加人工复核费 " + fmtFixed(tc.review_cost, 2) + " 后净贡献 <strong>" + fmtSigned(revTier.saving_contrib, 2) + "</strong>。";
 
-        // Update dynamic queue counts on action filter pills
         var totalQ = pol.alert_queue.length;
         var blockQ = pol.alert_queue.filter(function (r) { return r.action === "拦截"; }).length;
         var revQ = totalQ - blockQ;
@@ -2128,14 +2272,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             '<tr class="' + (idx < 3 ? "row-highlight" : "") + '">' +
               '<td class="num">' + (idx + 1) + "</td>" +
               '<td class="num mono">' + fmtFixed(c.time, 0) + "</td>" +
-              '<td class="num" style="color:#FDA4AF;font-weight:600;">' + fmtFixed(c.amount, 2) + "</td>" +
+              '<td class="num" style="color:#FCA5A5;font-weight:600;">' + fmtFixed(c.amount, 2) + "</td>" +
               '<td class="num mono">' + fmtFixed(c.score, 6) + "</td>" +
             "</tr>"
           );
         }).join("");
 
         document.getElementById("missedCasesTable").innerHTML =
-          "<table><thead><tr><th class=\"num\">#</th><th class=\"num\">相对时间 (s)</th><th class=\"num\">交易金额</th><th class=\"num\">模型评分</th></tr></thead><tbody>" +
+          '<table><thead><tr><th class="num">#</th><th class="num">相对时间 (s)</th><th class="num">交易金额</th><th class="num">模型评分</th></tr></thead><tbody>' +
           mcRows + "</tbody></table>";
 
         renderAlertQueueTable();
@@ -2191,8 +2335,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         } else {
           document.getElementById("queueTableBody").innerHTML = pageRows.map(function (r) {
             var isBlock = r.action === "拦截";
-            var badge = isBlock ? '<span class="badge badge-coral">拦截</span>' : '<span class="badge badge-amber">复核</span>';
-            var barColor = isBlock ? COLORS.coral : COLORS.amber;
+            var badge = isBlock ? '<span class="badge badge-crimson">拦截</span>' : '<span class="badge badge-copper">复核</span>';
+            var barColor = isBlock ? COLORS.crimson : COLORS.copper;
             var pct = Math.max(2, Math.min(100, r.score * 100));
             return (
               "<tr>" +
@@ -2202,7 +2346,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                 '<td class="num">' + fmtFixed(r.amount, 2) + "</td>" +
                 '<td class="num">' +
                   '<span class="score-bar-wrap">' +
-                    '<span class="score-bar-track"><span class="score-bar-fill" style="width:' + pct.toFixed(1) + '%;background:' + barColor + ';"></span></span>' +
+                    '<span class="score-bar-track"><span class="score-bar-fill" style="width:' + pct.toFixed(1) + "%;background:" + barColor + ';"></span></span>' +
                     '<span class="mono">' + fmtFixed(r.score, 6) + "</span>" +
                   "</span>" +
                 "</td>" +
@@ -2234,6 +2378,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         URL.revokeObjectURL(url);
       }
 
+      /* ---------- View 4 DOM ---------- */
       function renderMonitoringDom() {
         var mon = DATA.monitoring;
         var splits = DATA.overview.splits;
@@ -2253,17 +2398,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         var segMeta = [
           {
             ratio: "0%–70%",
-            color: COLORS.blue,
+            color: COLORS.steel,
             role: "PostgreSQL 全列画像、StandardScaler 拟合、逻辑回归与 XGBoost 训练"
           },
           {
             ratio: "70%–85%",
-            color: COLORS.cyan,
+            color: COLORS.copper,
             role: "按 PR-AUC 选定主模型，并在 2% 复核容量下用尾部加密网格搜索双阈值"
           },
           {
             ratio: "85%–100%",
-            color: COLORS.emerald,
+            color: COLORS.sage,
             role: "冻结模型与阈值执行独立评估、三层复盘、时间块 Bootstrap 与样本外 PSI 校验"
           }
         ];
@@ -2275,11 +2420,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           return (
             '<div class="split-card" style="--seg-color:' + meta.color + ';">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-                '<strong style="font-size:14.5px;color:var(--text-primary);">' + escapeHtml(s.segment) + "</strong>" +
-                '<span class="badge badge-blue" style="color:' + meta.color + ';border-color:' + meta.color + ';">' + meta.ratio + "</span>" +
+                '<strong style="font-size:14px;color:var(--text-primary);">' + escapeHtml(s.segment) + "</strong>" +
+                '<span class="badge" style="color:' + meta.color + ";border:1px solid " + meta.color + ';background:rgba(255,255,255,0.03);">' + meta.ratio + "</span>" +
               "</div>" +
-              '<div class="num" style="font-size:21px;font-weight:700;color:var(--text-primary);">' + fmtInt(s.count) + ' <span style="font-size:12px;font-weight:400;color:var(--text-muted);">笔 (' + fmtPct(s.count / totalTx, 1) + ")</span></div>" +
-              '<div style="font-size:12px;color:var(--text-secondary);">欺诈 <strong>' + fmtInt(s.fraud) + "</strong> 笔（" + fmtPct(fr, 4) + "）· 跨度 " + fmtInt(s.start_sec) + "–" + fmtInt(s.end_sec) + "s（约 " + fmtFixed(hours, 1) + "h）</div>" +
+              '<div class="num mono" style="font-size:20px;font-weight:700;color:var(--text-primary);">' + fmtInt(s.count) + ' <span style="font-family:var(--font-sans);font-size:11.5px;font-weight:400;color:var(--text-muted);">笔 (' + fmtPct(s.count / totalTx, 1) + ")</span></div>" +
+              '<div style="font-size:11.5px;color:var(--text-secondary);">欺诈 <strong>' + fmtInt(s.fraud) + "</strong> 笔（" + fmtPct(fr, 4) + "）· 跨度 " + fmtInt(s.start_sec) + "–" + fmtInt(s.end_sec) + "s（约 " + fmtFixed(hours, 1) + "h）</div>" +
               '<div style="font-size:11.5px;color:var(--text-muted);line-height:1.5;">' + escapeHtml(meta.role) + "</div>" +
             "</div>"
           );
@@ -2326,7 +2471,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         }).join("");
       }
 
-      /* ---------- ECharts Renderers (Zero-Overlap Enforced) ---------- */
+      /* ---------- ECharts Renderers (Graphite & Copper Palette + Zero Overlap) ---------- */
       function renderChartHourProfile() {
         var chart = getChart("chartHourProfile");
         if (!chart) return;
@@ -2337,23 +2482,23 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         chart.setOption({
           backgroundColor: "transparent",
-          animationDuration: 450,
+          animationDuration: 420,
           tooltip: Object.assign(baseTooltip("axis"), {
-            axisPointer: { type: "cross", lineStyle: { color: "#475569" }, crossStyle: { color: "#475569" } },
+            axisPointer: { type: "cross", lineStyle: { color: "#52525B" }, crossStyle: { color: "#52525B" } },
             formatter: function (params) {
               var idx = params[0].dataIndex;
               var r = rows[idx];
               return (
-                '<div style="font-weight:600;margin-bottom:6px;color:#F8FAFC;">相对第 ' + r.hour + " 小时</div>" +
+                '<div style="font-weight:600;margin-bottom:5px;color:#F4F4F5;">相对第 ' + r.hour + " 小时</div>" +
                 '<div>交易笔数：<strong style="color:#93C5FD;">' + fmtInt(r.tx_count) + "</strong></div>" +
-                '<div>欺诈笔数：<strong style="color:#FDA4AF;">' + fmtInt(r.fraud_count) + "</strong></div>" +
-                '<div>欺诈率：<strong style="color:#F43F5E;">' + fmtPct(r.fraud_rate, 3) + "</strong></div>" +
-                '<div>平均金额：<strong style="color:#67E8F9;">' + fmtFixed(r.avg_amount, 2) + "</strong></div>"
+                '<div>欺诈笔数：<strong style="color:#FCA5A5;">' + fmtInt(r.fraud_count) + "</strong></div>" +
+                '<div>欺诈率：<strong style="color:#EF4444;">' + fmtPct(r.fraud_rate, 3) + "</strong></div>" +
+                '<div>平均金额：<strong style="color:#FCD34D;">' + fmtFixed(r.avg_amount, 2) + "</strong></div>"
               );
             }
           }),
           legend: baseLegend({ data: ["交易笔数", "欺诈率 (%)"] }),
-          grid: { top: 56, bottom: 70, left: 68, right: 66, containLabel: true },
+          grid: { top: 48, bottom: 56, left: 20, right: 20, containLabel: true },
           xAxis: {
             type: "category",
             data: xData,
@@ -2365,16 +2510,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             {
               type: "value",
               name: "交易笔数",
-              nameGap: 16,
-              nameTextStyle: { color: COLORS.textMuted, fontSize: 11, padding: [0, 0, 4, 0] },
+              nameGap: 14,
+              nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
               axisLabel: { color: COLORS.textMuted, fontSize: 11 },
               splitLine: { lineStyle: { color: COLORS.gridLine } }
             },
             {
               type: "value",
               name: "欺诈率 (%)",
-              nameGap: 16,
-              nameTextStyle: { color: COLORS.textMuted, fontSize: 11, padding: [0, 0, 4, 0] },
+              nameGap: 14,
+              nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
               axisLabel: { color: COLORS.textMuted, fontSize: 11, formatter: "{value}%" },
               splitLine: { show: false }
             }
@@ -2385,13 +2530,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               type: "bar",
               yAxisIndex: 0,
               barMaxWidth: 18,
-              label: { show: false },
-              labelLayout: { hideOverlap: true },
               itemStyle: {
-                borderRadius: [4, 4, 0, 0],
+                borderRadius: [3, 3, 0, 0],
                 color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                  { offset: 0, color: "rgba(59, 130, 246, 0.85)" },
-                  { offset: 1, color: "rgba(59, 130, 246, 0.22)" }
+                  { offset: 0, color: "rgba(96, 165, 250, 0.78)" },
+                  { offset: 1, color: "rgba(96, 165, 250, 0.16)" }
                 ])
               },
               data: txData
@@ -2400,18 +2543,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               name: "欺诈率 (%)",
               type: "line",
               yAxisIndex: 1,
-              smooth: 0.25,
+              smooth: 0.22,
               symbol: "circle",
               symbolSize: 6,
               showSymbol: false,
-              label: { show: false },
-              labelLayout: { hideOverlap: true },
-              lineStyle: { width: 2.4, color: COLORS.coral },
-              itemStyle: { color: COLORS.coral },
+              lineStyle: { width: 2.3, color: COLORS.copper },
+              itemStyle: { color: COLORS.amber },
               areaStyle: {
                 color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                  { offset: 0, color: "rgba(244, 63, 94, 0.26)" },
-                  { offset: 1, color: "rgba(244, 63, 94, 0.01)" }
+                  { offset: 0, color: "rgba(217, 119, 6, 0.24)" },
+                  { offset: 1, color: "rgba(217, 119, 6, 0.01)" }
                 ])
               },
               data: rateData
@@ -2438,7 +2579,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         chart.setOption({
           backgroundColor: "transparent",
-          animationDuration: 400,
+          animationDuration: 380,
           tooltip: Object.assign(baseTooltip("axis"), {
             axisPointer: { type: "shadow" },
             formatter: function (params) {
@@ -2446,25 +2587,25 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               var nPct = (b.normal_count / sumNormal) * 100;
               var fPct = (b.fraud_count / sumFraud) * 100;
               return (
-                '<div style="font-weight:600;margin-bottom:6px;">金额区间：' + escapeHtml(b.bucket) + "</div>" +
+                '<div style="font-weight:600;margin-bottom:5px;">金额区间：' + escapeHtml(b.bucket) + "</div>" +
                 '<div>正常交易：<strong style="color:#93C5FD;">' + fmtInt(b.normal_count) + "</strong> 笔（类内占比 " + fmtFixed(nPct, 2) + "%，均额 " + fmtFixed(b.normal_avg, 2) + "）</div>" +
-                '<div>欺诈交易：<strong style="color:#FDA4AF;">' + fmtInt(b.fraud_count) + "</strong> 笔（类内占比 " + fmtFixed(fPct, 2) + "%，均额 " + fmtFixed(b.fraud_avg, 2) + "）</div>"
+                '<div>欺诈交易：<strong style="color:#FCA5A5;">' + fmtInt(b.fraud_count) + "</strong> 笔（类内占比 " + fmtFixed(fPct, 2) + "%，均额 " + fmtFixed(b.fraud_avg, 2) + "）</div>"
               );
             }
           }),
           legend: baseLegend({ data: ["正常交易", "欺诈交易"] }),
-          grid: { top: 54, bottom: 68, left: 68, right: 56, containLabel: true },
+          grid: { top: 48, bottom: 56, left: 20, right: 20, containLabel: true },
           xAxis: {
             type: "category",
             data: labels,
             axisLine: { lineStyle: { color: COLORS.axisLine } },
-            axisLabel: { color: COLORS.textSec, fontSize: 12 }
+            axisLabel: { color: COLORS.textSec, fontSize: 11.5 }
           },
           yAxis: {
             type: isShare ? "value" : "log",
             name: isShare ? "类内构成占比 (%)" : "交易笔数 (对数轴)",
-            nameGap: 16,
-            nameTextStyle: { color: COLORS.textMuted, fontSize: 11, padding: [0, 0, 4, 0] },
+            nameGap: 14,
+            nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
             axisLabel: {
               color: COLORS.textMuted,
               fontSize: 11,
@@ -2476,32 +2617,32 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             {
               name: "正常交易",
               type: "bar",
-              barMaxWidth: 28,
+              barMaxWidth: 26,
               barGap: "20%",
               label: {
                 show: isShare,
                 position: "top",
                 color: "#93C5FD",
-                fontSize: 11,
+                fontSize: 10.5,
                 formatter: "{c}%"
               },
               labelLayout: { hideOverlap: true },
-              itemStyle: { color: COLORS.blue, borderRadius: [4, 4, 0, 0] },
+              itemStyle: { color: COLORS.steel, borderRadius: [3, 3, 0, 0] },
               data: normalVals
             },
             {
               name: "欺诈交易",
               type: "bar",
-              barMaxWidth: 28,
+              barMaxWidth: 26,
               label: {
                 show: isShare,
                 position: "top",
-                color: "#FDA4AF",
-                fontSize: 11,
+                color: COLORS.crimsonSoft,
+                fontSize: 10.5,
                 formatter: "{c}%"
               },
               labelLayout: { hideOverlap: true },
-              itemStyle: { color: COLORS.coral, borderRadius: [4, 4, 0, 0] },
+              itemStyle: { color: COLORS.crimson, borderRadius: [3, 3, 0, 0] },
               data: fraudVals
             }
           ]
@@ -2525,12 +2666,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         chart.setOption({
           backgroundColor: "transparent",
-          animationDuration: 420,
+          animationDuration: 400,
           tooltip: Object.assign(baseTooltip("axis"), {
             axisPointer: { type: "shadow" }
           }),
           legend: baseLegend({ data: ["Logistic Regression", "XGBoost (胜出)"] }),
-          grid: { top: 56, bottom: 72, left: 68, right: 56, containLabel: true },
+          grid: { top: 48, bottom: 64, left: 20, right: 20, containLabel: true },
           xAxis: {
             type: "category",
             data: categories,
@@ -2542,7 +2683,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             name: "评估得分",
             min: 0.65,
             max: 1.0,
-            nameGap: 16,
+            nameGap: 14,
             nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
             axisLabel: { color: COLORS.textMuted, fontSize: 11, formatter: function (v) { return v.toFixed(2); } },
             splitLine: { lineStyle: { color: COLORS.gridLine } }
@@ -2551,20 +2692,26 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             {
               name: "Logistic Regression",
               type: "bar",
-              barMaxWidth: 32,
+              barMaxWidth: 30,
               barGap: "24%",
-              label: { show: true, position: "top", color: "#93C5FD", fontSize: 11, formatter: function (p) { return fmtFixed(p.value, 4); } },
+              label: { show: true, position: "top", color: "#93C5FD", fontSize: 10.5, formatter: function (p) { return fmtFixed(p.value, 4); } },
               labelLayout: { hideOverlap: true },
-              itemStyle: { color: COLORS.blue, borderRadius: [5, 5, 0, 0] },
+              itemStyle: { color: COLORS.steel, borderRadius: [3, 3, 0, 0] },
               data: lrScores
             },
             {
               name: "XGBoost (胜出)",
               type: "bar",
-              barMaxWidth: 32,
-              label: { show: true, position: "top", color: "#67E8F9", fontSize: 11, formatter: function (p) { return fmtFixed(p.value, 4); } },
+              barMaxWidth: 30,
+              label: { show: true, position: "top", color: COLORS.amberSoft, fontSize: 10.5, formatter: function (p) { return fmtFixed(p.value, 4); } },
               labelLayout: { hideOverlap: true },
-              itemStyle: { color: COLORS.cyan, borderRadius: [5, 5, 0, 0] },
+              itemStyle: {
+                borderRadius: [3, 3, 0, 0],
+                color: new window.echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                  { offset: 0, color: COLORS.amber },
+                  { offset: 1, color: COLORS.copper }
+                ])
+              },
               data: xgbScores
             }
           ]
@@ -2587,15 +2734,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
           chart.setOption({
             backgroundColor: "transparent",
-            animationDuration: 400,
+            animationDuration: 380,
             tooltip: Object.assign(baseTooltip("axis"), {
               axisPointer: { type: "shadow" },
               formatter: function (params) {
                 var p = params[0];
-                return "<strong>" + escapeHtml(p.name) + "</strong><br/>分裂增益占比：<strong style=\"color:#67E8F9;\">" + fmtFixed(p.value, 2) + "%</strong>";
+                return "<strong>" + escapeHtml(p.name) + '</strong><br/>分裂增益占比：<strong style="color:#FCD34D;">' + fmtFixed(p.value, 2) + "%</strong>";
               }
             }),
-            grid: { top: 44, bottom: 64, left: 20, right: 32, containLabel: true },
+            grid: { top: 20, bottom: 56, left: 16, right: 54, containLabel: true },
             xAxis: {
               type: "value",
               name: "增益占比 (%)",
@@ -2616,14 +2763,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               {
                 name: "Gain 占比",
                 type: "bar",
-                barMaxWidth: 16,
+                barMaxWidth: 15,
                 label: { show: true, position: "right", color: COLORS.textSec, fontSize: 11, formatter: "{c}%" },
                 labelLayout: { hideOverlap: true },
                 itemStyle: {
-                  borderRadius: [0, 4, 4, 0],
+                  borderRadius: [0, 3, 3, 0],
                   color: new window.echarts.graphic.LinearGradient(0, 0, 1, 0, [
-                    { offset: 0, color: COLORS.blue },
-                    { offset: 1, color: COLORS.cyan }
+                    { offset: 0, color: "#92400E" },
+                    { offset: 0.55, color: COLORS.copper },
+                    { offset: 1, color: COLORS.amber }
                   ])
                 },
                 data: vals
@@ -2639,15 +2787,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             return {
               value: Number(i.coef.toFixed(4)),
               itemStyle: {
-                color: i.coef >= 0 ? COLORS.coral : COLORS.emerald,
-                borderRadius: i.coef >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4]
+                color: i.coef >= 0 ? COLORS.crimson : COLORS.sage,
+                borderRadius: i.coef >= 0 ? [0, 3, 3, 0] : [3, 0, 0, 3]
               }
             };
           });
 
           chart.setOption({
             backgroundColor: "transparent",
-            animationDuration: 400,
+            animationDuration: 380,
             tooltip: Object.assign(baseTooltip("axis"), {
               axisPointer: { type: "shadow" },
               formatter: function (params) {
@@ -2656,11 +2804,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                 return "<strong>" + escapeHtml(p.name) + "</strong><br/>标准化系数：<strong>" + fmtSigned(p.value, 4) + "</strong><br/>方向：" + dir;
               }
             }),
-            grid: { top: 52, bottom: 56, left: 72, right: 64, containLabel: true },
+            grid: { top: 20, bottom: 56, left: 20, right: 54, containLabel: true },
             xAxis: {
               type: "value",
               name: "标准化系数",
-              nameGap: 14,
+              nameLocation: "middle",
+              nameGap: 28,
               nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
               axisLabel: { color: COLORS.textMuted, fontSize: 11 },
               splitLine: { lineStyle: { color: COLORS.gridLine } }
@@ -2676,7 +2825,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               {
                 name: "LR 系数",
                 type: "bar",
-                barMaxWidth: 16,
+                barMaxWidth: 15,
                 label: {
                   show: true,
                   position: "outside",
@@ -2705,13 +2854,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         var crHi = Number((bs.cost_reduction_ci[1] * 100).toFixed(2));
 
         var rows = [
-          { name: "测试 AP (×100)", lo: apLo, pt: apPt, hi: apHi, color: COLORS.cyan },
-          { name: "成本降幅 (%)", lo: crLo, pt: crPt, hi: crHi, color: COLORS.emerald }
+          { name: "测试 AP (×100)", lo: apLo, pt: apPt, hi: apHi, color: COLORS.amber },
+          { name: "成本降幅 (%)", lo: crLo, pt: crPt, hi: crHi, color: COLORS.sage }
         ];
 
         chart.setOption({
           backgroundColor: "transparent",
-          animationDuration: 420,
+          animationDuration: 400,
           tooltip: Object.assign(baseTooltip("item"), {
             formatter: function (params) {
               var r = rows[params.dataIndex];
@@ -2724,7 +2873,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             }
           }),
           legend: baseLegend({ data: ["95% CI 区间", "测试点估计"] }),
-          grid: { top: 48, bottom: 74, left: 20, right: 32, containLabel: true },
+          grid: { top: 38, bottom: 78, left: 18, right: 32, containLabel: true },
           xAxis: {
             type: "value",
             min: 30,
@@ -2750,7 +2899,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                 var idx = api.value(0);
                 var start = api.coord([api.value(1), idx]);
                 var end = api.coord([api.value(2), idx]);
-                var cap = 9;
+                var cap = 10;
                 var stroke = rows[idx].color;
                 return {
                   type: "group",
@@ -2779,13 +2928,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               name: "测试点估计",
               type: "scatter",
               symbolSize: 13,
-              itemStyle: { color: COLORS.text, borderColor: COLORS.cyan, borderWidth: 3 },
+              itemStyle: { color: COLORS.text, borderColor: COLORS.copper, borderWidth: 3 },
               label: {
                 show: true,
                 position: "top",
-                distance: 10,
+                distance: 11,
                 color: COLORS.text,
                 fontSize: 11.5,
+                fontWeight: 600,
+                backgroundColor: "rgba(17, 17, 20, 0.9)",
+                borderColor: COLORS.border,
+                borderWidth: 1,
+                borderRadius: 3,
+                padding: [2, 6],
                 formatter: function (p) { return fmtFixed(p.value[0], 2) + "%"; }
               },
               labelLayout: { hideOverlap: true },
@@ -2800,12 +2955,61 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         if (!chart) return;
         var tiers = DATA.policy.tiers;
         var labels = tiers.map(function (t) { return t.action; });
-        var fraudCnt = tiers.map(function (t) { return t.actual_fraud; });
-        var hitRates = tiers.map(function (t) { return Number((t.hit_rate * 100).toFixed(2)); });
+        var barColors = [COLORS.sage, COLORS.copper, COLORS.crimson];
+
+        var barData = tiers.map(function (t, idx) {
+          var isBlock = t.action === "拦截";
+          var isReview = t.action === "复核";
+          return {
+            value: t.actual_fraud,
+            itemStyle: { color: barColors[idx] || COLORS.copper, borderRadius: [4, 4, 0, 0] },
+            label: isBlock
+              ? {
+                  show: true,
+                  position: "inside",
+                  color: "#F4F4F5",
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  formatter: "{c} 笔"
+                }
+              : {
+                  show: true,
+                  position: "top",
+                  distance: isReview ? 8 : 6,
+                  color: COLORS.textSec,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  formatter: "{c} 笔"
+                }
+          };
+        });
+
+        var rateData = tiers.map(function (t) {
+          var pct = Number((t.hit_rate * 100).toFixed(2));
+          var isBlock = t.action === "拦截";
+          var isReview = t.action === "复核";
+          return {
+            value: pct,
+            label: {
+              show: true,
+              position: "top",
+              distance: isBlock ? 12 : (isReview ? 36 : 10),
+              color: isBlock ? COLORS.amberSoft : COLORS.textSec,
+              fontSize: 11,
+              fontWeight: 600,
+              backgroundColor: "rgba(17, 17, 20, 0.92)",
+              borderColor: isBlock ? COLORS.copper : "#3F3F46",
+              borderWidth: 1,
+              borderRadius: 3,
+              padding: [2, 6],
+              formatter: "{c}%"
+            }
+          };
+        });
 
         chart.setOption({
           backgroundColor: "transparent",
-          animationDuration: 420,
+          animationDuration: 400,
           tooltip: Object.assign(baseTooltip("axis"), {
             axisPointer: { type: "shadow" },
             formatter: function (params) {
@@ -2821,7 +3025,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             }
           }),
           legend: baseLegend({ data: ["捕获欺诈笔数", "分层命中率 (%)"] }),
-          grid: { top: 56, bottom: 70, left: 68, right: 66, containLabel: true },
+          grid: { top: 52, bottom: 56, left: 20, right: 20, containLabel: true },
           xAxis: {
             type: "category",
             data: labels,
@@ -2832,8 +3036,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             {
               type: "value",
               name: "实际欺诈笔数",
-              max: 52,
-              nameGap: 16,
+              max: 56,
+              nameGap: 14,
               nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
               axisLabel: { color: COLORS.textMuted, fontSize: 11 },
               splitLine: { lineStyle: { color: COLORS.gridLine } }
@@ -2841,8 +3045,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             {
               type: "value",
               name: "命中率 (%)",
-              max: 110,
-              nameGap: 16,
+              max: 104,
+              nameGap: 14,
               nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
               axisLabel: { color: COLORS.textMuted, fontSize: 11, formatter: "{value}%" },
               splitLine: { show: false }
@@ -2853,28 +3057,18 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               name: "捕获欺诈笔数",
               type: "bar",
               yAxisIndex: 0,
-              barMaxWidth: 42,
-              label: { show: true, position: "inside", color: "#F8FAFC", fontSize: 11, fontWeight: 600, formatter: "{c} 笔" },
-              labelLayout: { hideOverlap: true },
-              itemStyle: {
-                borderRadius: [6, 6, 0, 0],
-                color: function (params) {
-                  return [COLORS.emerald, COLORS.amber, COLORS.coral][params.dataIndex] || COLORS.cyan;
-                }
-              },
-              data: fraudCnt
+              barMaxWidth: 48,
+              data: barData
             },
             {
               name: "分层命中率 (%)",
               type: "line",
               yAxisIndex: 1,
               symbol: "circle",
-              symbolSize: 9,
-              lineStyle: { width: 2.5, color: COLORS.cyan },
-              itemStyle: { color: COLORS.cyan, borderColor: COLORS.bg, borderWidth: 2 },
-              label: { show: true, position: "top", distance: 10, color: "#67E8F9", fontSize: 11, formatter: "{c}%" },
-              labelLayout: { hideOverlap: true },
-              data: hitRates
+              symbolSize: 8,
+              lineStyle: { width: 2.3, color: COLORS.amber },
+              itemStyle: { color: COLORS.amber, borderColor: COLORS.masthead, borderWidth: 2 },
+              data: rateData
             }
           ]
         }, true);
@@ -2890,12 +3084,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         chart.setOption({
           backgroundColor: "transparent",
-          animationDuration: 450,
+          animationDuration: 420,
           tooltip: Object.assign(baseTooltip("axis"), {
             axisPointer: { type: "shadow" }
           }),
           legend: baseLegend({ data: ["全部放行基线", "漏放欺诈损失", "人工复核费用", "预计误拦损失"] }),
-          grid: { top: 56, bottom: 72, left: 72, right: 56, containLabel: true },
+          grid: { top: 48, bottom: 64, left: 22, right: 20, containLabel: true },
           xAxis: {
             type: "category",
             data: cats,
@@ -2905,7 +3099,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           yAxis: {
             type: "value",
             name: "模拟成本",
-            nameGap: 16,
+            nameGap: 14,
             nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
             axisLabel: { color: COLORS.textMuted, fontSize: 11, formatter: function (v) { return fmtInt(v); } },
             splitLine: { lineStyle: { color: COLORS.gridLine } }
@@ -2916,8 +3110,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               type: "bar",
               stack: "cost",
               barMaxWidth: 44,
-              itemStyle: { color: "#475569", borderRadius: [5, 5, 0, 0] },
-              label: { show: true, position: "top", color: COLORS.textSec, fontSize: 11, formatter: function (p) { return p.value > 0 ? fmtFixed(p.value, 2) : ""; } },
+              itemStyle: { color: COLORS.grayBar, borderRadius: [3, 3, 0, 0] },
+              label: { show: true, position: "top", color: COLORS.textSec, fontSize: 10.5, formatter: function (p) { return p.value > 0 ? fmtFixed(p.value, 2) : ""; } },
               labelLayout: { hideOverlap: true },
               data: [Number(vp.baseline_cost.toFixed(2)), 0, Number(tc.baseline_cost.toFixed(2)), 0]
             },
@@ -2926,9 +3120,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               type: "bar",
               stack: "cost",
               barMaxWidth: 44,
-              itemStyle: { color: COLORS.coral },
+              itemStyle: { color: COLORS.crimson },
               label: { show: false },
-              labelLayout: { hideOverlap: true },
               data: [0, Number(vp.missed_loss.toFixed(2)), 0, Number(tc.missed_loss.toFixed(2))]
             },
             {
@@ -2936,9 +3129,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               type: "bar",
               stack: "cost",
               barMaxWidth: 44,
-              itemStyle: { color: COLORS.amber },
+              itemStyle: { color: COLORS.copper },
               label: { show: false },
-              labelLayout: { hideOverlap: true },
               data: [0, Number(vp.review_cost.toFixed(2)), 0, Number(tc.review_cost.toFixed(2))]
             },
             {
@@ -2946,12 +3138,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               type: "bar",
               stack: "cost",
               barMaxWidth: 44,
-              itemStyle: { color: COLORS.cyan, borderRadius: [5, 5, 0, 0] },
+              itemStyle: { color: COLORS.steel, borderRadius: [3, 3, 0, 0] },
               label: {
                 show: true,
                 position: "top",
-                color: "#6EE7B7",
-                fontSize: 11,
+                color: COLORS.sageSoft,
+                fontSize: 10.5,
+                lineHeight: 14,
                 formatter: function (p) {
                   if (p.dataIndex === 1) return fmtFixed(vp.cost, 2) + "\n(" + fmtPct(vp.cost_change, 1) + ")";
                   if (p.dataIndex === 3) return fmtFixed(tc.cost, 2) + "\n(" + fmtPct(tc.cost_change, 1) + ")";
@@ -2990,34 +3183,34 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             value: [xi, yi, v],
             raw: r,
             itemStyle: isBase
-              ? { borderColor: "#F8FAFC", borderWidth: 2.5 }
-              : { borderColor: "#0B1120", borderWidth: 2 }
+              ? { borderColor: "#FCD34D", borderWidth: 2.5 }
+              : { borderColor: "#18181D", borderWidth: 2.5 }
           });
         });
 
         chart.setOption({
           backgroundColor: "transparent",
-          animationDuration: 380,
+          animationDuration: 360,
           tooltip: Object.assign(baseTooltip("item"), {
             formatter: function (params) {
               var r = params.data.raw;
               var isBase = r.loss_mult === 1.0 && r.fp_cost === 6.0;
               return (
                 '<div style="font-weight:600;margin-bottom:5px;">赔付 ' + r.loss_mult + "× · 误拦成本 " + fmtFixed(r.fp_cost, 1) + (isBase ? "（基准）" : "") + "</div>" +
-                "<div>相对全放行降本：<strong style=\"color:#6EE7B7;\">" + fmtPct(-r.cost_change, 2) + "</strong></div>" +
+                '<div>相对全放行降本：<strong style="color:#6EE7B7;">' + fmtPct(-r.cost_change, 2) + "</strong></div>" +
                 "<div>测试模拟成本：<strong>" + fmtFixed(r.cost, 2) + "</strong>（基线 " + fmtFixed(r.baseline_cost, 2) + "）</div>" +
-                "<div>双阈值：<span class=\"mono\">" + fmtFixed(r.review_threshold, 4) + " / " + fmtFixed(r.block_threshold, 4) + "</span></div>" +
+                '<div>双阈值：<span class="mono">' + fmtFixed(r.review_threshold, 4) + " / " + fmtFixed(r.block_threshold, 4) + "</span></div>" +
                 "<div>动作笔数：复核 " + fmtInt(r.review_count) + " / 拦截 " + fmtInt(r.block_count) + "</div>"
               );
             }
           }),
-          grid: { top: 52, bottom: 96, left: 86, right: 56, containLabel: true },
+          grid: { top: 28, bottom: 92, left: 26, right: 24, containLabel: true },
           xAxis: {
             type: "category",
             name: "单笔误拦成本",
             nameLocation: "middle",
             nameGap: 26,
-            nameTextStyle: { color: COLORS.textMuted, fontSize: 11.5 },
+            nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
             data: fpCols.map(function (v) { return fmtFixed(v, 1); }),
             axisLine: { lineStyle: { color: COLORS.axisLine } },
             axisLabel: { color: COLORS.textSec, fontSize: 12 }
@@ -3025,8 +3218,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           yAxis: {
             type: "category",
             name: "欺诈损失倍数",
-            nameGap: 16,
-            nameTextStyle: { color: COLORS.textMuted, fontSize: 11.5 },
+            nameGap: 14,
+            nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
             data: multRows.map(function (v) { return fmtFixed(v, 1) + "×"; }),
             axisLine: { lineStyle: { color: COLORS.axisLine } },
             axisLabel: { color: COLORS.textSec, fontSize: 12 }
@@ -3037,14 +3230,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             orient: "horizontal",
             left: "center",
             bottom: 4,
-            itemWidth: 12,
-            itemHeight: 140,
+            itemWidth: 11,
+            itemHeight: 150,
             text: isRed ? ["高降幅", "低降幅"] : ["高成本", "低成本"],
             textStyle: { color: COLORS.textMuted, fontSize: 11 },
             inRange: {
               color: isRed
-                ? ["#164E63", "#0E7490", "#06B6D4", "#10B981"]
-                : ["#1E3A5F", "#1D4ED8", "#F59E0B", "#F43F5E"]
+                ? ["#27272A", "#78350F", "#B45309", "#D97706", "#34D399"]
+                : ["#1E293B", "#2563EB", "#D97706", "#DC2626"]
             }
           },
           series: [
@@ -3054,12 +3247,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               data: heatData,
               label: {
                 show: true,
-                color: "#F8FAFC",
-                fontSize: 12.5,
-                fontWeight: 600,
+                color: "#F4F4F5",
+                fontSize: 12,
+                fontWeight: 700,
+                lineHeight: 16,
                 formatter: function (p) {
                   var r = p.data.raw;
-                  var tag = r.loss_mult === 1.0 && r.fp_cost === 6.0 ? "\n[基准]" : (r.review_count === 0 ? "\n[单线拦截]" : "");
+                  var tag = r.loss_mult === 1.0 && r.fp_cost === 6.0
+                    ? "\n[基准]"
+                    : (r.review_count === 0 ? "\n[单线拦截]" : "");
                   return (isRed ? fmtFixed(p.value[2], 2) + "%" : fmtFixed(p.value[2], 0)) + tag;
                 }
               },
@@ -3076,17 +3272,17 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         var vals = [
           {
             value: Number(mon.val_vs_test.psi.toFixed(4)),
-            itemStyle: { color: COLORS.emerald, borderRadius: [6, 6, 0, 0] }
+            itemStyle: { color: COLORS.sage, borderRadius: [3, 3, 0, 0] }
           },
           {
             value: Number(mon.train_vs_test.psi.toFixed(4)),
-            itemStyle: { color: COLORS.blue, borderRadius: [6, 6, 0, 0] }
+            itemStyle: { color: COLORS.steel, borderRadius: [3, 3, 0, 0] }
           }
         ];
 
         chart.setOption({
           backgroundColor: "transparent",
-          animationDuration: 420,
+          animationDuration: 400,
           tooltip: Object.assign(baseTooltip("axis"), {
             axisPointer: { type: "shadow" },
             formatter: function (params) {
@@ -3095,19 +3291,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               return "<strong>" + escapeHtml(p.name) + "</strong><br/>评分 PSI：<strong>" + fmtFixed(p.value, 4) + "</strong><br/>判定：" + status;
             }
           }),
-          grid: { top: 56, bottom: 64, left: 68, right: 64, containLabel: true },
+          grid: { top: 48, bottom: 52, left: 20, right: 20, containLabel: true },
           xAxis: {
             type: "category",
             data: ["验证 vs 测试\n(主口径 · 样本外)", "训练 vs 测试\n(样本内对照)"],
             axisLine: { lineStyle: { color: COLORS.axisLine } },
-            axisLabel: { color: COLORS.textSec, fontSize: 12, lineHeight: 17 }
+            axisLabel: { color: COLORS.textSec, fontSize: 11.5, lineHeight: 16 }
           },
           yAxis: {
             type: "value",
             name: "PSI 指数",
             min: 0,
-            max: 0.28,
-            nameGap: 16,
+            max: 0.29,
+            nameGap: 14,
             nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
             axisLabel: { color: COLORS.textMuted, fontSize: 11, formatter: function (v) { return v.toFixed(2); } },
             splitLine: { lineStyle: { color: COLORS.gridLine } }
@@ -3120,9 +3316,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               label: {
                 show: true,
                 position: "top",
+                distance: 6,
                 color: COLORS.text,
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: 700,
+                backgroundColor: "rgba(17, 17, 20, 0.88)",
+                borderRadius: 3,
+                padding: [2, 6],
                 formatter: function (p) { return fmtFixed(p.value, 4); }
               },
               labelLayout: { hideOverlap: true },
@@ -3130,7 +3330,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               markLine: {
                 symbol: "none",
                 silent: true,
-                lineStyle: { type: "dashed", width: 1.6 },
+                lineStyle: { type: "dashed", width: 1.5 },
                 data: [
                   {
                     yAxis: 0.10,
@@ -3138,18 +3338,32 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                     label: {
                       formatter: "0.10 警戒线",
                       position: "insideStartTop",
-                      color: COLORS.amber,
-                      fontSize: 11
+                      distance: [6, 4],
+                      color: COLORS.amberSoft,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      backgroundColor: "rgba(24, 24, 29, 0.92)",
+                      borderColor: "rgba(217, 119, 6, 0.4)",
+                      borderWidth: 1,
+                      borderRadius: 3,
+                      padding: [2, 6]
                     }
                   },
                   {
                     yAxis: 0.25,
-                    lineStyle: { color: COLORS.coral },
+                    lineStyle: { color: COLORS.crimson },
                     label: {
                       formatter: "0.25 告警线",
-                      position: "insideEndTop",
-                      color: COLORS.coral,
-                      fontSize: 11
+                      position: "insideStartTop",
+                      distance: [6, 4],
+                      color: COLORS.crimsonSoft,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      backgroundColor: "rgba(24, 24, 29, 0.92)",
+                      borderColor: "rgba(239, 68, 68, 0.4)",
+                      borderWidth: 1,
+                      borderRadius: 3,
+                      padding: [2, 6]
                     }
                   }
                 ]
@@ -3178,14 +3392,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         chart.setOption({
           backgroundColor: "transparent",
-          animationDuration: 400,
+          animationDuration: 380,
           tooltip: Object.assign(baseTooltip("axis"), {
             axisPointer: { type: "cross" },
             formatter: function (params) {
               var b = bins[params[0].dataIndex];
               return (
                 '<div style="font-weight:600;margin-bottom:5px;">分箱 D' + (params[0].dataIndex + 1) +
-                ' <span class="mono" style="color:#94A3B8;font-weight:400;">[' + b.low.toExponential(2) + ", " + b.high.toExponential(2) + "]</span></div>" +
+                ' <span class="mono" style="color:#A1A1AA;font-weight:400;">[' + b.low.toExponential(2) + ", " + b.high.toExponential(2) + "]</span></div>" +
                 "<div>" + baseName.replace(" (%)", "") + "：<strong>" + fmtPct(b.base_share, 2) + "</strong></div>" +
                 "<div>测试集占比：<strong>" + fmtPct(b.test_share, 2) + "</strong></div>" +
                 '<div>单箱 PSI 贡献：<strong style="color:#F59E0B;">' + fmtFixed(b.psi, 5) + "</strong></div>"
@@ -3193,7 +3407,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             }
           }),
           legend: baseLegend({ data: [baseName, "测试集占比 (%)", "单箱 PSI 贡献"] }),
-          grid: { top: 56, bottom: 70, left: 68, right: 68, containLabel: true },
+          grid: { top: 48, bottom: 56, left: 20, right: 20, containLabel: true },
           xAxis: {
             type: "category",
             data: xLabels,
@@ -3204,7 +3418,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             {
               type: "value",
               name: "分箱占比 (%)",
-              nameGap: 16,
+              nameGap: 14,
               nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
               axisLabel: { color: COLORS.textMuted, fontSize: 11, formatter: "{value}%" },
               splitLine: { lineStyle: { color: COLORS.gridLine } }
@@ -3212,7 +3426,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             {
               type: "value",
               name: "PSI 贡献",
-              nameGap: 16,
+              nameGap: 14,
               nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
               axisLabel: { color: COLORS.textMuted, fontSize: 11 },
               splitLine: { show: false }
@@ -3224,9 +3438,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               type: "bar",
               yAxisIndex: 0,
               barMaxWidth: 18,
-              itemStyle: { color: COLORS.blue, borderRadius: [4, 4, 0, 0] },
-              label: { show: false },
-              labelLayout: { hideOverlap: true },
+              itemStyle: { color: COLORS.grayBarSoft, borderRadius: [3, 3, 0, 0] },
               data: baseData
             },
             {
@@ -3234,9 +3446,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               type: "bar",
               yAxisIndex: 0,
               barMaxWidth: 18,
-              itemStyle: { color: COLORS.cyan, borderRadius: [4, 4, 0, 0] },
-              label: { show: false },
-              labelLayout: { hideOverlap: true },
+              itemStyle: { color: COLORS.steel, borderRadius: [3, 3, 0, 0] },
               data: testData
             },
             {
@@ -3246,10 +3456,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               smooth: 0.2,
               symbol: "circle",
               symbolSize: 7,
-              lineStyle: { width: 2.3, color: COLORS.amber },
+              lineStyle: { width: 2.3, color: COLORS.copper },
               itemStyle: { color: COLORS.amber },
-              label: { show: false },
-              labelLayout: { hideOverlap: true },
               data: psiData
             }
           ]
@@ -3269,7 +3477,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         chart.setOption({
           backgroundColor: "transparent",
-          animationDuration: 420,
+          animationDuration: 400,
           tooltip: Object.assign(baseTooltip("axis"), {
             axisPointer: { type: "shadow" },
             formatter: function (params) {
@@ -3283,7 +3491,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             }
           }),
           legend: baseLegend({ data: ["数据段交易笔数", "段内欺诈率 (%)"] }),
-          grid: { top: 54, bottom: 68, left: 72, right: 66, containLabel: true },
+          grid: { top: 48, bottom: 56, left: 20, right: 20, containLabel: true },
           xAxis: {
             type: "category",
             data: names,
@@ -3294,8 +3502,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             {
               type: "value",
               name: "交易笔数",
-              max: 240000,
-              nameGap: 16,
+              max: 280000,
+              nameGap: 14,
               nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
               axisLabel: { color: COLORS.textMuted, fontSize: 11, formatter: function (v) { return fmtInt(v); } },
               splitLine: { lineStyle: { color: COLORS.gridLine } }
@@ -3303,8 +3511,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             {
               type: "value",
               name: "欺诈率 (%)",
-              max: 0.28,
-              nameGap: 16,
+              max: 0.24,
+              nameGap: 14,
               nameTextStyle: { color: COLORS.textMuted, fontSize: 11 },
               axisLabel: { color: COLORS.textMuted, fontSize: 11, formatter: "{value}%" },
               splitLine: { show: false }
@@ -3315,12 +3523,20 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               name: "数据段交易笔数",
               type: "bar",
               yAxisIndex: 0,
-              barMaxWidth: 52,
-              label: { show: true, position: "top", color: COLORS.textSec, fontSize: 11.5, formatter: function (p) { return fmtInt(p.value); } },
+              barMaxWidth: 54,
+              label: {
+                show: true,
+                position: "top",
+                distance: 5,
+                color: COLORS.textSec,
+                fontSize: 11,
+                fontWeight: 600,
+                formatter: function (p) { return fmtInt(p.value); }
+              },
               labelLayout: { hideOverlap: true },
               itemStyle: {
-                borderRadius: [6, 6, 0, 0],
-                color: function (p) { return [COLORS.blue, COLORS.cyan, COLORS.emerald][p.dataIndex]; }
+                borderRadius: [3, 3, 0, 0],
+                color: function (p) { return [COLORS.steel, COLORS.copper, COLORS.sage][p.dataIndex]; }
               },
               data: counts
             },
@@ -3330,9 +3546,22 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               yAxisIndex: 1,
               symbol: "circle",
               symbolSize: 9,
-              lineStyle: { width: 2.5, color: COLORS.coral },
-              itemStyle: { color: COLORS.coral },
-              label: { show: true, position: "top", distance: 8, color: "#FDA4AF", fontSize: 11, formatter: function (p) { return fmtFixed(p.value, 3) + "%"; } },
+              lineStyle: { width: 2.4, color: COLORS.crimson },
+              itemStyle: { color: COLORS.crimson, borderColor: COLORS.masthead, borderWidth: 2 },
+              label: {
+                show: true,
+                position: "top",
+                distance: 10,
+                color: COLORS.crimsonSoft,
+                fontSize: 11,
+                fontWeight: 700,
+                backgroundColor: "rgba(17, 17, 20, 0.94)",
+                borderColor: "rgba(239, 68, 68, 0.48)",
+                borderWidth: 1,
+                borderRadius: 3,
+                padding: [2, 6],
+                formatter: function (p) { return fmtFixed(p.value, 3) + "%"; }
+              },
               labelLayout: { hideOverlap: true },
               data: rates
             }
@@ -3367,7 +3596,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         state.activeView = viewId;
 
         document.querySelectorAll(".nav-btn").forEach(function (btn) {
-          btn.classList.toggle("active", btn.getAttribute("data-view") === viewId);
+          var active = btn.getAttribute("data-view") === viewId;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-selected", active ? "true" : "false");
         });
         document.querySelectorAll(".view-section").forEach(function (sec) {
           sec.classList.toggle("active", sec.id === "view-" + viewId);
@@ -3376,13 +3607,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         document.getElementById("viewTitle").textContent = VIEW_META[viewId].title;
         document.getElementById("viewDesc").textContent = VIEW_META[viewId].desc;
 
-        closeSidebar();
         renderActiveViewCharts();
-      }
-
-      function closeSidebar() {
-        document.getElementById("sidebar").classList.remove("open");
-        document.getElementById("sidebarBackdrop").classList.remove("open");
       }
 
       function bindEvents() {
@@ -3390,12 +3615,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           var btn = ev.target.closest(".nav-btn");
           if (btn) switchView(btn.getAttribute("data-view"));
         });
-
-        document.getElementById("menuToggle").addEventListener("click", function () {
-          document.getElementById("sidebar").classList.toggle("open");
-          document.getElementById("sidebarBackdrop").classList.toggle("open");
-        });
-        document.getElementById("sidebarBackdrop").addEventListener("click", closeSidebar);
 
         document.getElementById("amountModeToggle").addEventListener("click", function (ev) {
           var btn = ev.target.closest(".seg-btn");
