@@ -1658,6 +1658,72 @@ def policy_export_tab():
         render_table(preview.head(5), height=210)
 
 
+def engineering_deliverables_expander():
+    """风险策略页底部折叠展示真实的 Hive SQL 与 Linux 批处理脚本。"""
+    candidates = [
+        ("sql/hive/00_ddl_ods_dwd_ads.hql", "sql"),
+        ("sql/hive/01_train_profile_and_eda.hql", "sql"),
+        ("sql/hive/02_scoring_decision_and_psi.hql", "sql"),
+        ("scripts/run_batch_scoring.sh", "bash"),
+        ("scripts/crontab.example", "text"),
+    ]
+    available = []
+    for rel_path, lang in candidates:
+        path = ROOT / rel_path
+        if path.is_file():
+            available.append((rel_path, path, lang))
+
+    with st.expander("工程化交付：Hive SQL 迁移脚本与 Linux 批处理调度", expanded=False):
+        if not available:
+            st.info("未检测到工程化脚本文件，请检查 sql/hive/ 与 scripts/ 目录。")
+            return
+        labels = [item[0] for item in available]
+        selected_label = st.selectbox(
+            "选择脚本文件",
+            labels,
+            index=0,
+            key="ops_script_selector",
+        )
+        selected_path, selected_lang = next((p, lang) for label, p, lang in available if label == selected_label)
+        try:
+            payload = selected_path.read_bytes()
+            content = payload.decode("utf-8")
+        except (OSError, UnicodeDecodeError) as err:
+            LOGGER.warning("读取工程化脚本 %s 失败：%s", selected_label, type(err).__name__)
+            st.warning(f"脚本 {selected_label} 暂时不可读。")
+            return
+
+        c_meta, c_btn = st.columns([3, 1], vertical_alignment="center")
+        with c_meta:
+            line_count = len(content.splitlines())
+            st.markdown(
+                f'<div class="card-sub">路径：{html.escape(selected_label)} · '
+                f'{line_count:,} 行 · {len(payload) / 1024:.1f} KB</div>',
+                unsafe_allow_html=True,
+            )
+        with c_btn:
+            st.download_button(
+                "下载脚本",
+                payload,
+                file_name=selected_path.name,
+                mime="text/plain",
+                type="secondary",
+                width="stretch",
+                key="ops_script_download",
+                on_click="ignore",
+            )
+        st.code(content, language=selected_lang)
+        st.markdown(
+            '<div class="note-strip">'
+            "全部 3 份 .hql 已在本地 Docker hive-metastore（apache/hive:4.0.0）+ spark-thrift（apache/spark:3.5.6）"
+            "共享 hive-warehouse 卷环境下通过 Beeline 端到端实跑验证（3/3 PASS）。"
+            "边界说明：当前 58.30% 成本降幅为离线模拟结果，批处理与 Hive SQL 均为 T+1 离线链路，非线上实时拦截；"
+            "ULB 公开集仅覆盖约 48 小时且 V1–V28 为匿名主成分。"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
+
 @st.fragment
 def policy(report):
     costs, thresholds, assumptions = report["测试成本"], report["策略"], report["成本假设"]
@@ -1879,6 +1945,8 @@ def policy(report):
                     },
                     height=106,
                 )
+
+    engineering_deliverables_expander()
 
 
 def feature_view(rows, signed=False):
@@ -2139,6 +2207,13 @@ with st.sidebar:
         f'<span class="{delta_cls}">{html.escape(delta_str)}</span></div>'
         f'<div class="sidebar-kv"><span class="sidebar-k">样本规模</span>'
         f'<span class="sidebar-v">{report["总笔数"]:,}</span></div>'
+        "</div>"
+        '<div class="sidebar-snapshot" style="margin-top:0.9rem">'
+        '<div class="sidebar-section-label" style="padding:0;margin-bottom:4px">工程化扩展</div>'
+        '<div class="sidebar-kv"><span class="sidebar-k">Hive SQL</span>'
+        '<span class="sidebar-v pos">3/3 实跑</span></div>'
+        '<div class="sidebar-kv"><span class="sidebar-k">批处理调度</span>'
+        '<span class="sidebar-v">Linux + PSI</span></div>'
         "</div>",
         unsafe_allow_html=True,
     )

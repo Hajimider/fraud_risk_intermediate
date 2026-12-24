@@ -2,12 +2,14 @@
 
 # 交易反欺诈识别与风险决策
 
-ULB 信用卡数据离线风控实验：SQLite 数据画像、按时间切分建模、双阈值策略、批量打分与暗夜风 5 页交互看板
+ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时间切分建模、双阈值策略、Linux 批量打分 + PSI 告警与暗夜风 5 页交互看板
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](requirements.txt)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.61.1-FF4B4B?logo=streamlit&logoColor=white)](dashboard.py)
-[![SQLite](https://img.shields.io/badge/SQL-SQLite-4479A1?logo=sqlite&logoColor=white)](sql/fraud_eda.sql)
-[![Tests](https://img.shields.io/badge/Pytest-47%20passed-0A9EDC?logo=pytest&logoColor=white)](tests/)
+[![Hive SQL](https://img.shields.io/badge/Hive%20SQL-3%2F3%20PASS-FDEE21?logo=apachehive&logoColor=black)](sql/hive/README.md)
+[![Linux](https://img.shields.io/badge/Linux-批量打分%20%2B%20PSI%20告警-FCC624?logo=linux&logoColor=black)](scripts/run_batch_scoring.sh)
+[![SQLite](https://img.shields.io/badge/SQLite-CI%20%2F%20零依赖复现-4479A1?logo=sqlite&logoColor=white)](sql/fraud_eda.sql)
+[![Tests](https://img.shields.io/badge/Pytest-51%20passed-0A9EDC?logo=pytest&logoColor=white)](tests/)
 [![Ruff](https://img.shields.io/badge/Ruff-checked-261230?logo=ruff&logoColor=white)](pyproject.toml)
 
 [快速开始](#快速开始) · [实验流程](#实验流程) · [看板与结果复盘](#看板与结果复盘) · [数据与决策口径](#数据与决策口径) · [完整报告 JSON](reports/latest.json) · [业务分析](docs/业务分析报告.md) · [运行与部署](docs/运行与部署.md)
@@ -18,7 +20,7 @@ ULB 信用卡数据离线风控实验：SQLite 数据画像、按时间切分建
 
 欺诈交易在全部流水里只占千分之几，单独看一个 ROC-AUC 离上线处置还差得很远。人工审核能消化的单量有限，错拦好客户也要赔体验。
 
-这份实验拿 ULB 公开信用卡数据（284,807 笔交易，492 笔欺诈，跨度约 48 小时），往打分后面多接了两步：规则决策和工单导出。先用内置 SQLite 只导入训练集 `Time`、`Amount`、`Class` 三列查质量和分布，再按唯一时间戳切出训练、验证、测试三段，对比类别加权逻辑回归和类别加权 XGBoost。按验证集 PR-AUC 选出 XGBoost 后，在 2% 人工复核上限内搜出「放行 / 复核 / 拦截」双阈值，落盘工件并导出 `reports/alert_queue.csv`，最后放进深海暗夜风 5 页 Streamlit + Altair 看板查看（无 Emoji 极简导航：`数据概览`、`模型评估`、`风险策略`、`特征解释`、`AI 分析`）。赔付倍率、复核准确率和容量上限都是写明的离线假设。
+这份实验基于 ULB 公开信用卡数据（284,807 笔交易，492 笔欺诈，跨度约 48 小时），将建模、双阈值决策与工单导出串成闭环：按唯一时间戳切分训练/验证/测试三段，对比类别加权逻辑回归与 XGBoost，在 2% 人工复核上限内搜索「放行 / 复核 / 拦截」双阈值，落盘工件并输出 `reports/alert_queue.csv`，最终由深海暗夜风 5 页 Streamlit + Altair 看板直读汇总 JSON/CSV 展示（`数据概览`、`模型评估`、`风险策略`、`特征解释`、`AI 分析`）。**SQLite 仅用于零依赖本地复现与 CI 口径核对**；数仓与工程侧已配套通过本地 Docker Hive/Spark Beeline 实跑验证的 **[Hive SQL 迁移包（3/3 PASS）](sql/hive/README.md)** 与 **[Linux 离线批量打分 + PSI 漂移告警调度脚本](scripts/run_batch_scoring.sh)**。赔付倍率、复核准确率与容量上限均为显式离线假设（**离线模拟降本 58.30%，非线上实时拦截**）。
 
 | 测试集指标 | 结果 | 口径说明 |
 | :--- | :--- | :--- |
@@ -43,7 +45,7 @@ ULB 信用卡数据离线风控实验：SQLite 数据画像、按时间切分建
 
 ### 1. 直接打开结果看板
 
-仓库里自带 `reports/latest.json`、`reports/hour_profile.csv` 和 `reports/alert_queue.csv`，装完依赖就能起看板；也可以看 [Streamlit 在线演示](https://fraudriskintermediate.streamlit.app/)。
+仓库内置 `reports/latest.json`、`reports/hour_profile.csv` 与 `reports/alert_queue.csv`，安装依赖后即可启动看板；亦可访问 [Streamlit 在线演示](https://fraudriskintermediate.streamlit.app/)。
 
 ```bash
 python -m pip install -r requirements.txt
@@ -73,6 +75,8 @@ python -m ruff check --no-cache .
 python -m pytest -p no:cacheprovider -v
 ```
 
+Linux 环境下可用 `scripts/run_batch_scoring.sh` 串联前置检查、离线批量打分（调用 `run.py score`）与验证集十分位 PSI 漂移告警（退出码 `3` 表示明显漂移），定时调度示例见 [`scripts/crontab.example`](scripts/crontab.example)；数仓迁移版本见 [`sql/hive/`](sql/hive/README.md)（全部 3 份 `.hql` 已在本地 Docker `hive-metastore` `apache/hive:4.0.0` + `spark-thrift` `apache/spark:3.5.6` 共享 `hive-warehouse` 卷环境下通过 Beeline 端到端实跑验证，3/3 PASS）。
+
 ## 实验流程
 
 [![交易反欺诈分析流程：数据检查、时间切分、模型比较与风险决策](docs/images/fraud-analysis-flow.png)](docs/images/fraud-analysis-flow.png)
@@ -91,7 +95,7 @@ python -m pytest -p no:cacheprovider -v
 
 [![SQLite 数据画像：缺失与重复检查、分标签金额分位及金额区间分布](docs/images/dashboard-sql.png)](docs/images/dashboard-sql.png)
 
-SQLite 画像只看 0%–70% 训练集，SQL 表只导入 `Time`、`Amount`、`Class` 三列；缺失值总数按全列统计（本段为 0）。三列键重复 3,733 行，只在键碰撞时经自定义函数回补其余字段精算后（兼容非数值附加列），全字段重复行是 705 行。金额明显偏态：正常交易均值 89.43、中位数 22.90，欺诈交易均值 116.42、中位数只有 11.40。381 笔欺诈里有 187 笔落在 0–10 区间，是少数大额盗刷把均值拽上去了。
+SQLite 画像仅覆盖 0%–70% 训练集，SQL 表仅导入 `Time`、`Amount`、`Class` 三列；缺失值总数按全列统计（本段为 0）。三列键重复 3,733 行，在键碰撞时经自定义函数回补其余字段精算（兼容非数值附加列），全字段重复行为 705 行。金额分布明显右偏：正常交易均值 89.43、中位数 22.90，欺诈交易均值 116.42、中位数为 11.40；381 笔欺诈中有 187 笔落在 0–10 区间，均值受少数大额盗刷拉高。
 
 ### 2. 模型评估、PSI 与去重对照
 
@@ -190,7 +194,12 @@ fraud_risk_intermediate/
 ├── experiments.py              # 模型对照、时间块 Bootstrap、训练/评估段去重、样本外 PSI 与工件导出
 ├── scoring.py                  # 本地模型工件加载、批量打分（执行复核容量上限）与工单生成
 ├── sql_analysis.py             # SQLite 3 列导入、全列缺失统计、碰撞精算重复（兼容非数值列）与画像查询
-├── sql/fraud_eda.sql           # 关键列缺失、重复、末小时排除与金额分箱 SQL
+├── sql/
+│   ├── fraud_eda.sql           # 本地 SQLite 关键列缺失、重复、末小时排除与金额分箱 SQL
+│   └── hive/                   # 标准 Hive SQL 迁移包（ORC/dt 分区 DDL、训练画像、双阈值+容量截断+PSI；Beeline 3/3 实跑）
+├── scripts/
+│   ├── run_batch_scoring.sh    # Linux 离线批量打分与 PSI 漂移告警脚本（LF + set -euo pipefail）
+│   └── crontab.example         # 每日批处理调度、PSI 巡检与日志轮转示例
 ├── dashboard.py                # 暗夜风 5 页看板（跨文件产物校验、三档 PSI、样本外主口径）
 ├── ai_assistant.py             # 双前缀 .env 读取、脱敏摘要、离线回退与在线问答
 ├── notebooks/                  # ULB 反欺诈建模与决策分析 Notebook（含运行输出）
@@ -201,9 +210,10 @@ fraud_risk_intermediate/
 │   ├── hour_profile.csv        # 第 0–35 小时交易量、欺诈率与平均金额
 │   └── alert_queue.csv         # 冻结策略导出的测试集复核/拦截工单（157 条）
 ├── docs/                       # 业务分析报告、运行部署说明、流程图与 6 张看板截图
-└── tests/                      # 47 项单元测试与回归测试
+└── tests/                      # 单元测试、回归测试与运维/Hive 静态校验
     ├── test_core.py            # 防泄漏切分、阈值、SQLite、AI 降级、动态文案与看板烟测
-    └── test_scoring_and_metrics.py # 工件、容量截断、CLI、块状 Bootstrap、PSI、去重与看板专项回归
+    ├── test_scoring_and_metrics.py # 工件、容量截断、CLI、块状 Bootstrap、PSI、去重与看板专项回归
+    └── test_ops_and_hive.py    # Hive SQL 分区/语法规范、批处理脚本 LF/安全选项与 CLI 参数一致性校验
 ```
 
 `reports/test_scores.csv`、`reports/demo/` 和 `artifacts/model_bundle.joblib` 均已被 `.gitignore` 忽略。
@@ -214,7 +224,7 @@ fraud_risk_intermediate/
 - 同一验证集既选模型又搜双阈值，存在一定多重比较影响。
 - 测试集复核层命中率偏低（107 笔只中 1 笔，净贡献 `-155.78`），总收益主要靠拦截层和预设参数撑着，真要上线还得重评估复核带宽度。
 - 样本外验证 vs 测试评分 PSI 为 `0.0076`（稳定），训练集 vs 测试集对照为 `0.0950`（受训练拟合效应影响），拉长周期后仍需持续监控分布漂移。
-- 模型做了类别加权，分数主要用来排序和切阈值，不等于真实欺诈概率。`V1`–`V28` 是匿名主成分，做不了业务归因。
+- 模型做了类别加权，分数主要用来排序和切阈值，不等于真实欺诈概率。`V1`–`V28` 是匿名主成分，做不了业务归因；全链路为离线回测模拟与批量打分 CLI，不代表线上实时拦截，也不含账龄/Vintage、拒绝推断或实时滑窗特征。
 
 ## 参考与文档
 

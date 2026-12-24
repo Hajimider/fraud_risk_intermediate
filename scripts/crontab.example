@@ -1,0 +1,26 @@
+# 交易反欺诈离线批量打分与监控 Crontab 示例
+# 部署前请将 /opt/fraud_risk_intermediate 与数据路径替换为实际环境目录
+# 使用方法：crontab scripts/crontab.example（或将以下条目合入现有 crontab）
+
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+PYTHONUTF8=0
+PYTHONIOENCODING=utf-8
+PROJECT_ROOT=/opt/fraud_risk_intermediate
+
+# 1. 每日 02:15 执行离线批量打分与 PSI 漂移监控（退出码 3 表示明显漂移告警）
+15 2 * * * cd "${PROJECT_ROOT}" && bash scripts/run_batch_scoring.sh \
+  --input "${PROJECT_ROOT}/data/incoming/transactions_$(date +\%Y\%m\%d).csv" \
+  --output "${PROJECT_ROOT}/reports/batch/alert_queue_$(date +\%Y\%m\%d).csv" \
+  --artifact-dir "${PROJECT_ROOT}/artifacts" \
+  --psi-warn 0.10 \
+  --psi-alert 0.25 \
+  --log-dir "${PROJECT_ROOT}/logs" \
+  || { rc=$?; echo "[$(date -u +\%Y-\%m-\%dT\%H:\%M:\%SZ)] batch scoring exited with code ${rc}" >> "${PROJECT_ROOT}/logs/cron_alert.log"; }
+
+# 2. 每日 03:30 巡检最新一次 PSI 监控摘要（输出最近摘要供运维值班采集）
+30 3 * * * latest="$(ls -t "${PROJECT_ROOT}"/logs/batch_scoring_*.json 2>/dev/null | head -n 1)"; \
+  [ -n "${latest}" ] && cat "${latest}" >> "${PROJECT_ROOT}/logs/psi_daily_audit.jsonl"
+
+# 3. 每周日 04:00 清理 30 天前的批处理日志（如已接入 logrotate 可二选一）
+0 4 * * 0 find "${PROJECT_ROOT}/logs" -type f \( -name "batch_scoring_*.log" -o -name "batch_scoring_*.json" \) -mtime +30 -delete
