@@ -6,13 +6,14 @@ ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时�
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](requirements.txt)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://fraudriskintermediate.streamlit.app/)
+[![Live Portal](https://img.shields.io/badge/Live%20Portal-GitHub%20Pages-222222?logo=githubpages&logoColor=white)](https://hajimider.github.io/fraud_risk_intermediate/)
 [![Hive SQL](https://img.shields.io/badge/Hive%20SQL-3%2F3%20PASS-FDEE21?logo=apachehive&logoColor=black)](sql/hive/README.md)
 [![Linux](https://img.shields.io/badge/Linux-批量打分%20%2B%20PSI%20告警-FCC624?logo=linux&logoColor=black)](scripts/run_batch_scoring.sh)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%7C%20全列画像-4169E1?logo=postgresql&logoColor=white)](sql/fraud_eda.sql)
 [![Tests](https://img.shields.io/badge/Pytest-54%20passed-0A9EDC?logo=pytest&logoColor=white)](tests/)
 [![Ruff](https://img.shields.io/badge/Ruff-checked-261230?logo=ruff&logoColor=white)](pyproject.toml)
 
-[在线看板](https://fraudriskintermediate.streamlit.app/) · [静态门户](portal/index.html) · [快速开始](#快速开始) · [实验流程](#实验流程) · [看板与结果复盘](#看板与结果复盘) · [数据与决策口径](#数据与决策口径) · [完整报告 JSON](reports/latest.json) · [业务分析](docs/业务分析报告.md) · [运行与部署](docs/运行与部署.md)
+[在线看板](https://fraudriskintermediate.streamlit.app/) · [在线静态门户](https://hajimider.github.io/fraud_risk_intermediate/) · [快速开始](#快速开始) · [实验流程](#实验流程) · [看板与结果复盘](#看板与结果复盘) · [数据与决策口径](#数据与决策口径) · [完整报告 JSON](reports/latest.json) · [业务分析](docs/业务分析报告.md) · [运行与部署](docs/运行与部署.md)
 
 </div>
 
