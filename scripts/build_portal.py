@@ -1756,8 +1756,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         crimsonSoft: "#FCA5A5",
         sage: "#34D399",
         sageSoft: "#6EE7B7",
-        grayBar: "#52525B",
-        grayBarSoft: "#71717A"
+        grayBar: "#6366F1",
+        grayBarSoft: "#A78BFA"
       };
 
       var VIEW_META = {
