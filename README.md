@@ -2,10 +2,9 @@
 
 # 交易反欺诈识别与风险决策
 
-ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时间切分建模、双阈值策略、Linux 批量打分 + PSI 告警与暗夜风 5 页交互看板
+ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时间切分建模、双阈值策略、Linux 批量打分 + PSI 告警与 ECharts 静态决策门户
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](requirements.txt)
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://fraudriskintermediate.streamlit.app/)
 [![Live Portal](https://img.shields.io/badge/Live%20Portal-GitHub%20Pages-222222?logo=githubpages&logoColor=white)](https://hajimider.github.io/fraud_risk_intermediate/)
 [![Hive SQL](https://img.shields.io/badge/Hive%20SQL-3%2F3%20PASS-FDEE21?logo=apachehive&logoColor=black)](sql/hive/README.md)
 [![Linux](https://img.shields.io/badge/Linux-批量打分%20%2B%20PSI%20告警-FCC624?logo=linux&logoColor=black)](scripts/run_batch_scoring.sh)
@@ -13,7 +12,7 @@ ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时�
 [![Tests](https://img.shields.io/badge/Pytest-54%20passed-0A9EDC?logo=pytest&logoColor=white)](tests/)
 [![Ruff](https://img.shields.io/badge/Ruff-checked-261230?logo=ruff&logoColor=white)](pyproject.toml)
 
-[在线看板](https://fraudriskintermediate.streamlit.app/) · [在线静态门户](https://hajimider.github.io/fraud_risk_intermediate/) · [快速开始](#快速开始) · [实验流程](#实验流程) · [看板与结果复盘](#看板与结果复盘) · [数据与决策口径](#数据与决策口径) · [完整报告 JSON](reports/latest.json) · [业务分析](docs/业务分析报告.md) · [运行与部署](docs/运行与部署.md)
+[在线静态门户](https://hajimider.github.io/fraud_risk_intermediate/) · [快速开始](#快速开始) · [实验流程](#实验流程) · [看板与结果复盘](#看板与结果复盘) · [数据与决策口径](#数据与决策口径) · [完整报告 JSON](reports/latest.json) · [业务分析](docs/业务分析报告.md) · [运行与部署](docs/运行与部署.md)
 
 </div>
 
@@ -21,11 +20,11 @@ ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时�
 
 欺诈交易在全部流水里往往只占千分之几，单一 ROC-AUC 指标难以直接指导线上处置：人工审核的日处理容量有限，误拦正常用户同样会损伤交易体验。
 
-本项目基于 ULB 公开信用卡数据（284,807 笔交易，492 笔欺诈，跨度约 48 小时），将按时间切分建模、双阈值策略寻优与工单导出整合在同一套离线实验流程中：按唯一时间戳划分训练、验证与测试三段，对比类别加权逻辑回归与 XGBoost，在 2% 人工复核上限内搜索「放行 / 复核 / 拦截」双阈值，落盘模型工件并输出 `reports/alert_queue.csv`。展示层提供深海暗夜风 5 页 Streamlit + Altair 看板与零后端 Apache ECharts 静态交互门户（[`portal/index.html`](portal/index.html)，由 [`scripts/build_portal.py`](scripts/build_portal.py) 编译），均直读汇总 JSON/CSV 即可浏览（无需启动数据库）。数据画像基于 **PostgreSQL**（全列 `COPY FROM STDIN` 导入临时表 + 原生整行 `GROUP BY t` 精确去重）；数仓与工程侧已配套通过本地 Docker Hive/Spark Beeline 实跑验证的 **[Hive SQL 迁移包（3/3 PASS）](sql/hive/README.md)** 与 **[Linux 离线批量打分 + PSI 漂移告警调度脚本](scripts/run_batch_scoring.sh)**。赔付倍率、复核准确率与容量上限均为显式离线假设（**离线模拟降本 58.30%，非线上实时拦截**）。
+本项目基于 ULB 公开信用卡数据（284,807 笔交易，492 笔欺诈，跨度约 48 小时），将按时间切分建模、双阈值策略寻优与工单导出整合在同一套离线实验流程中：按唯一时间戳划分训练、验证与测试三段，对比类别加权逻辑回归与 XGBoost，在 2% 人工复核上限内搜索「放行 / 复核 / 拦截」双阈值，落盘模型工件并输出 `reports/alert_queue.csv`。对外展示层提供零后端 Apache ECharts 静态交互门户（[在线访问](https://hajimider.github.io/fraud_risk_intermediate/)，源码 [`portal/index.html`](portal/index.html)，由 [`scripts/build_portal.py`](scripts/build_portal.py) 编译），直读汇总 JSON/CSV 即可浏览，无需启动数据库。数据画像基于 **PostgreSQL**（全列 `COPY FROM STDIN` 导入临时表 + 原生整行 `GROUP BY t` 精确去重）；数仓与工程侧已配套通过本地 Docker Hive/Spark Beeline 实跑验证的 **[Hive SQL 迁移包（3/3 PASS）](sql/hive/README.md)** 与 **[Linux 离线批量打分 + PSI 漂移告警调度脚本](scripts/run_batch_scoring.sh)**。赔付倍率、复核准确率与容量上限均为显式离线假设（**离线模拟降本 58.30%，非线上实时拦截**）。
 
 ![ULB 交易反欺诈静态交互门户总览（Apache ECharts）：核心指标、36 小时欺诈波动与风险概览](docs/images/portal_overview.png)
 
-静态交互门户（[`portal/index.html`](portal/index.html)）分为数据画像与风险概览、模型评估与特征解释、双阈值决策与成本模拟、PSI 漂移监控与时间切分 4 个视图，直读 `reports/` 静态产物即可打开。
+静态交互门户（[在线访问](https://hajimider.github.io/fraud_risk_intermediate/)，源码 [`portal/index.html`](portal/index.html)）分为数据画像与风险概览、模型评估与特征解释、双阈值决策与成本模拟、PSI 漂移监控与时间切分 4 个视图，直读 `reports/` 静态产物即可打开。
 
 | 测试集指标 | 结果 | 口径说明 |
 | :--- | :--- | :--- |
@@ -46,21 +45,19 @@ ULB 信用卡数据离线风控实验：Hive SQL 迁移（3/3 PASS）、按时�
 
 ## 快速开始
 
-需要 Python 3.10 及以上版本。仅浏览已有 `reports/` 静态看板或在线演示无需启动数据库；运行 `train` / `demo` 执行 PostgreSQL 数据画像时，需先准备 PostgreSQL 实例并配置 `DATABASE_URL`（参考 [`.env.example`](.env.example) 与 [运行与部署](docs/运行与部署.md)）。
+需要 Python 3.10 及以上版本。仅浏览已有 `reports/` 结果或 [GitHub Pages 在线静态门户](https://hajimider.github.io/fraud_risk_intermediate/) 无需启动数据库；运行 `train` / `demo` 执行 PostgreSQL 数据画像时，需先准备 PostgreSQL 实例并配置 `DATABASE_URL`（参考 [`.env.example`](.env.example) 与 [运行与部署](docs/运行与部署.md)）。
 
-### 1. 直接打开结果看板
+### 1. 浏览静态决策门户
 
-仓库内置 `reports/latest.json`、`reports/hour_profile.csv` 与 `reports/alert_queue.csv`，安装依赖后即可启动看板；亦可访问 [Streamlit 在线演示](https://fraudriskintermediate.streamlit.app/)。
+可直接访问 [在线静态门户](https://hajimider.github.io/fraud_risk_intermediate/)；仓库同时内置 `reports/latest.json`、`reports/hour_profile.csv` 与 `reports/alert_queue.csv`，也可在本地编译并打开 [`portal/index.html`](portal/index.html)：
 
 ```bash
 python -m pip install -r requirements.txt
-python run.py dashboard
-
-# 或直接编译零后端 Apache ECharts 静态交互门户（浏览器打开 portal/index.html）
+# 编译零后端 Apache ECharts 静态交互门户（浏览器打开 portal/index.html）
 python scripts/build_portal.py
 ```
 
-看板只读现有文件，不触发训练。想用合成数据试跑就执行 `python run.py demo`，输出会落到 `reports/demo`。
+门户只读现有汇总文件，不触发训练。想用合成数据试跑就执行 `python run.py demo`，输出会落到 `reports/demo`。
 
 ### 2. 用 Kaggle 原始数据复现与批量打分
 
@@ -102,13 +99,13 @@ Linux 环境下可用 `scripts/run_batch_scoring.sh` 串联前置检查、离线
 
 ## 看板与结果复盘
 
-下面各节配图截自新版 Apache ECharts 静态交互门户（[`portal/index.html`](portal/index.html)，由 [`scripts/build_portal.py`](scripts/build_portal.py) 编译，直读 [`reports/latest.json`](reports/latest.json) 等汇总产物；首屏总览见顶部 [`portal_overview.png`](docs/images/portal_overview.png)）。在线 5 页 Streamlit 交互应用仍保留在顶部徽章链接中。
+下面各节配图截自 Apache ECharts 静态交互门户（[在线访问](https://hajimider.github.io/fraud_risk_intermediate/)，源码 [`portal/index.html`](portal/index.html)，由 [`scripts/build_portal.py`](scripts/build_portal.py) 编译，直读 [`reports/latest.json`](reports/latest.json) 等汇总产物；首屏总览见顶部 [`portal_overview.png`](docs/images/portal_overview.png)）。
 
 ### 1. 数据概览与 PostgreSQL 画像
 
 首屏总览图（[`docs/images/portal_overview.png`](docs/images/portal_overview.png)）对应静态门户「数据画像与风险概览」视图。全量 284,807 笔里有 492 笔欺诈（0.173%）。按唯一 `Time` 升序切开后，训练集 192,974 笔（381 笔欺诈，0.1974%）、验证集 47,995 笔（57 笔欺诈，0.1188%）、测试集 43,838 笔（54 笔欺诈，0.1232%）。训练段第 36 相对小时从整点起只覆盖 337 秒（5.6 分钟），不到半小时，所以趋势图剔除了这个桶，只画第 0–35 小时（192,231 笔）。
 
-PostgreSQL 画像与金额分布明细可在静态门户「数据画像与风险概览」视图下方查看，完整交互页亦保留在顶部徽章链接的在线 5 页 Streamlit 应用中。该画像仅覆盖 0%–70% 训练集，通过 `COPY FROM STDIN` 将全部列导入事务级临时表（提交后自动销毁）；缺失值总数按全列统计（本段为 0），关键列缺失用 `COUNT(*) FILTER (WHERE ...)` 分别核查。三列键重复 3,733 行，全字段重复行由原生整行 `GROUP BY t` 精确计算，共 705 行。金额分布明显右偏：正常交易均值 89.43、中位数 22.90，欺诈交易均值 116.42、中位数为 11.40；381 笔欺诈中有 187 笔落在 0–10 区间，均值受少数大额盗刷拉高。
+PostgreSQL 画像与金额分布明细可在[静态门户](https://hajimider.github.io/fraud_risk_intermediate/)「数据画像与风险概览」视图下方查看。该画像仅覆盖 0%–70% 训练集，通过 `COPY FROM STDIN` 将全部列导入事务级临时表（提交后自动销毁）；缺失值总数按全列统计（本段为 0），关键列缺失用 `COUNT(*) FILTER (WHERE ...)` 分别核查。三列键重复 3,733 行，全字段重复行由原生整行 `GROUP BY t` 精确计算，共 705 行。金额分布明显右偏：正常交易均值 89.43、中位数 22.90，欺诈交易均值 116.42、中位数为 11.40；381 笔欺诈中有 187 笔落在 0–10 区间，均值受少数大额盗刷拉高。
 
 ### 2. 模型评估、PSI 与去重对照
 
@@ -156,15 +153,15 @@ XGBoost 在两个指标上都微弱领先，按验证集 PR-AUC 选定为 XGBoos
 
 3×3 敏感性热力图变动欺诈损失倍率（0.5×、1×、2×）和单笔误拦成本（3、6、12），每组在验证集重搜阈值再冻结测试，当前基准 `1× / 6` 单独标出。9 组里有 8 组仍选 `0.231300 / 0.916656`，只有「2× / 3」把拦截线降到了 `0.231300`（不设复核，直接拦截 157 笔）。模拟成本落在 `1,371.84`–`5,067.18`，较各自全放行基线下降 52.79%–60.08%。
 
-静态门户在同一视图下方展示 3×3 参数敏感性矩阵与 157 条工单检索。在线 5 页 Streamlit 应用（见顶部徽章链接）底部另提供四个 Tab：`三层动作复盘`、`参数试算（What-If）`、`导出工单`、`敏感性明细与假设`。切到「参数试算」就能在冻结阈值下拖滑块改赔付倍率、误拦成本、复核费用和容量上限（超容量的低分复核单会按评分退回放行；因 `reports/test_scores.csv` 被 `.gitignore` 忽略，干净克隆或在线演示不自带逐笔评分文件，需本地训练后启用该交互试算）；「导出工单」直接预览并下载 [`reports/alert_queue.csv`](reports/alert_queue.csv)（157 条，50 笔拦截 + 107 笔复核）。
+[静态门户](https://hajimider.github.io/fraud_risk_intermediate/)在同一视图下方展示 3×3 参数敏感性矩阵、三层动作复盘明细与 157 条工单检索；测试集复核/拦截工单明细也可直接查看 [`reports/alert_queue.csv`](reports/alert_queue.csv)（50 笔拦截 + 107 笔复核）。逐笔评分文件 `reports/test_scores.csv` 已被 `.gitignore` 忽略，本地执行 `train` 后生成。
 
 ### 4. 特征解释
 
-Top 特征贡献图已整合至静态门户「模型评估与特征解释」视图下方，独立交互页面仍可通过顶部徽章链接访问在线 5 页 Streamlit 应用。逻辑回归标准化系数靠前的是 `Amount`（+1.83）、`V4`（+1.15）、`V14`（-1.06）、`V12`（-1.05）。选定模型 XGBoost 的平均分裂增益占比（`importance_type=gain`，按全部特征归一化）前四是 `V14`（0.36）、`V10`（0.10）、`V4`（0.05）、`V12`（0.04）。两类模型都看重 `V14`、`V4`、`V12`，不过 `V1`–`V28` 是匿名主成分，只能说明统计关联，推不出商户、设备或地域原因。
+Top 特征贡献图已整合至[静态门户](https://hajimider.github.io/fraud_risk_intermediate/)「模型评估与特征解释」视图下方。逻辑回归标准化系数靠前的是 `Amount`（+1.83）、`V4`（+1.15）、`V14`（-1.06）、`V12`（-1.05）。选定模型 XGBoost 的平均分裂增益占比（`importance_type=gain`，按全部特征归一化）前四是 `V14`（0.36）、`V10`（0.10）、`V4`（0.05）、`V12`（0.04）。两类模型都看重 `V14`、`V4`、`V12`，不过 `V1`–`V28` 是匿名主成分，只能说明统计关联，推不出商户、设备或地域原因。
 
 ### 5. AI 分析
 
-AI 分析问答模块仅部署在交互式看板中，可通过顶部徽章链接访问在线 5 页 Streamlit 应用（或本地运行 `python run.py dashboard`）。界面顶部保留单行引擎状态条（连接配置和脱敏摘要字段折在下面）；点击预设问题只会回填输入框，点「生成分析」才执行。未配密钥或接口报错时回退到同主题离线摘要（接口报错降级时在界面标注「离线降级」并弹出告警提示）；在根目录 `.env` 配 `AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY`、`AI_TIMEOUT_SECONDS`（也兼容 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`）即可连在线模型。不会上传原始 CSV 或逐笔交易，详见 [运行与部署](docs/运行与部署.md)。
+仓库保留可选的 AI 分析问答模块（[`ai_assistant.py`](ai_assistant.py)），未纳入零后端静态门户。未配密钥或接口报错时回退到同主题离线摘要；在根目录 `.env` 配 `AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY`、`AI_TIMEOUT_SECONDS`（也兼容 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`）即可连在线模型。不会上传原始 CSV 或逐笔交易，详见 [运行与部署](docs/运行与部署.md)。
 
 ## 数据与决策口径
 
@@ -199,7 +196,7 @@ AI 分析问答模块仅部署在交互式看板中，可通过顶部徽章链�
 ```text
 fraud_risk_intermediate/
 ├── .github/workflows/ci.yml    # 分层 CI：Linux（postgres:16-alpine 全量 54 项）+ Windows（非 UTF-8 编码 + 非 PG 50 项）
-├── .streamlit/config.toml      # 暗夜金融终端主题配置（Obsidian Dark）
+├── .streamlit/config.toml      # 本地兼容保留（看板主题配置）
 ├── run.py                      # 命令行入口（demo / train / score / dashboard）
 ├── fraud_model.py              # 唯一 Time 切分、成本计算、分层复盘与顶部加密阈值搜索
 ├── experiments.py              # 模型对照、时间块 Bootstrap、训练/评估段去重、样本外 PSI 与工件导出
@@ -209,9 +206,11 @@ fraud_risk_intermediate/
 │   ├── fraud_eda.sql           # 纯标准 PostgreSQL 画像 SQL（整行 GROUP BY t、FILTER 缺失、TRUNC 小时桶与金额分箱）
 │   └── hive/                   # 标准 Hive SQL 迁移包（ORC/dt 分区 DDL、训练画像、双阈值+容量截断+PSI；Beeline 3/3 实跑）
 ├── scripts/
+│   ├── build_portal.py         # 静态交互门户编译脚本
 │   ├── run_batch_scoring.sh    # Linux 离线批量打分与 PSI 漂移告警脚本（LF + set -euo pipefail）
 │   └── crontab.example         # 每日批处理调度、PSI 巡检与日志轮转示例
-├── dashboard.py                # 暗夜风 5 页看板（跨文件产物校验、三档 PSI、样本外主口径）
+├── portal/index.html           # Apache ECharts 静态交互门户（GitHub Pages 部署）
+├── dashboard.py                # 本地兼容保留，供回归测试
 ├── ai_assistant.py             # 双前缀 .env 读取、脱敏摘要、离线回退与在线问答
 ├── notebooks/                  # ULB 反欺诈建模与决策分析 Notebook（含运行输出）
 ├── artifacts/
