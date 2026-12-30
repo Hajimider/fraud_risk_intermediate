@@ -35,6 +35,7 @@ data/**/*.7z
 !/reports/latest.json
 !/reports/hour_profile.csv
 !/reports/alert_queue.csv
+!/reports/three_tier_disposition_report.md
 /artifacts/
 
 logs/
